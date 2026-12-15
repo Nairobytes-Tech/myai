@@ -127,6 +127,21 @@ try {
     },
     moveToTURN ? "second" : forced,
   )
+  let misses = 0
+  if (process.env.LAG) {
+    let firstHello
+    await page.route("**/api/pair", async (route) => {
+      const body = route.request().postDataJSON()
+      if (body.action === "send" && body.slot === "hello" && misses < 3) {
+        firstHello ??= body.box
+        assert(firstHello === body.box, "A retry must use the same encrypted hello")
+        misses++
+        await route.fulfill({ status: 410, json: {} })
+        return
+      }
+      await route.continue()
+    })
+  }
   await page.goto(scan)
   // The synthetic desktops have identical dimensions and different white
   // markers. Check the received pixels so a frozen first display cannot pass.
@@ -146,6 +161,11 @@ try {
   await seeDisplay(false)
   assert.doesNotMatch(await page.locator("body").innerText(), /Via TURN|\bDirect\b|WebRTC|Safari/)
   assert(joined && !audio && !photos)
+  if (process.env.LAG) {
+    assert.equal(misses, 3)
+    assert.equal(invitations, 1)
+    console.log("PASS paired after three temporary missing-room responses with one QR")
+  }
   assert.equal(await page.evaluate(() => location.hash), "")
   console.log("PASS scan to screen without a Mac browser or second prompt", useWebkit ? "WebKit" : "Chromium")
   await button("Screen 2").click()

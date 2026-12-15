@@ -21,7 +21,7 @@ npm run build
 mkdir -p ../.build
 (cd ../Host && go build -trimpath -o ../.build/pocketdive-host .)
 npm run test:menu
-WEBKIT=1 npm run test:menu
+WEBKIT=1 LAG=1 npm run test:menu
 SCREEN_ONLY=1 npm run test:menu
 npm run test:voice
 MEDIA=1 HELPER=1 npm test
@@ -30,7 +30,7 @@ MEDIA=1 DECLINE=1 npm test
 TAB=1 MEDIA=mac npm test
 ```
 
-The menu harness launches a synthetic Go helper, decodes a QR in memory and checks the pixel pattern from two displays, camera flip and hide, audio, mute, disconnect and replay. It expects Vite at http://127.0.0.1:5173. Set PRODUCTION=1 on the menu test to use the production pairing service with synthetic media. WebKit runs in a phone-sized viewport with generated media. Test a physical iPhone separately.
+The menu harness launches a synthetic Go helper, decodes a QR in memory and checks the pixel pattern from two displays, camera flip and hide, audio, mute, disconnect and replay. It expects Vite at http://127.0.0.1:5173. Set PRODUCTION=1 on the menu test to use the production pairing service with synthetic media. WebKit runs in a phone-sized viewport with generated media. Set LAG=1 to simulate three missing-room responses after a fresh scan and check that the phone reuses its encrypted hello. Test a physical iPhone separately.
 
 The desktop website harness decodes its QR in memory. It checks pre-approval isolation, displays, camera, local gestures, audio analysis, mute and cleanup. HELPER swaps only the OS launch for an auto-approved synthetic Go process with audio output disabled. TAB captures a dedicated sample tab using Chrome. Run one voice test at a time. The optional POCKET_URL points to the deployed origin, without a trailing slash. Never log a QR or invitation.
 
