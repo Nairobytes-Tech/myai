@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -124,6 +125,29 @@ func (r *pocketRoom) offer(ctx context.Context, nonce string, desc *webrtc.Sessi
 	_, err = r.api(ctx, "send", "offer", base64.StdEncoding.EncodeToString(data))
 	return err
 }
+
+// macOS can advertise several global IPv6 addresses on the same interface.
+// WebKit can stop responding on one of those paths after initial checks but
+// before ICE nomination. Offer the OS-selected public IPv6 source alongside
+// IPv4 and private routes. A UDP connect asks the kernel for the source
+// without sending a packet to the documentation-only destination.
+func preferredV6() net.IP {
+	conn, err := net.DialUDP("udp6", nil, &net.UDPAddr{IP: net.ParseIP("2001:db8::1"), Port: 3478})
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	ip := conn.LocalAddr().(*net.UDPAddr).IP
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return nil
+	}
+	return ip
+}
+
+func usableLocalIP(ip, preferred net.IP) bool {
+	return preferred == nil || ip.To4() != nil || ip.IsPrivate() || ip.Equal(preferred)
+}
+
 func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc.PeerConnection) error) (*webrtc.PeerConnection, error) {
 	created, e := r.api(ctx, "create", "", "")
 	if e != nil {
@@ -153,6 +177,8 @@ func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc
 		}
 	}
 	var settings webrtc.SettingEngine
+	preferred := preferredV6()
+	settings.SetIPFilter(func(ip net.IP) bool { return usableLocalIP(ip, preferred) })
 	// Safari can advertise disposable .local names. Accept incoming peer-reflexive
 	// candidates without racing a multicast lookup for those names.
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
