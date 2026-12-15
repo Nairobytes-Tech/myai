@@ -147,8 +147,16 @@ def prepare(work, output, signed):
             for file in (package, downloads / archive.name)
         )
     )
-    # Leave no half-verified Web tree in the requested location on failure.
-    destination.rename(output)
+    # The final destination may be on a different volume. Only copy regular
+    # files there, verify the copied ZIP bytes and promote the tree atomically.
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        result = Path(folder) / "verified"
+        shutil.copytree(destination, result, copy_function=shutil.copyfile)
+        copied = result / downloads.relative_to(destination)
+        run("shasum", "-a", "256", "-c", "SHA256SUMS.txt", cwd=copied)
+        if output.exists():
+            raise ValueError("Output directory appeared during preparation")
+        result.rename(output)
 
 
 def main():
@@ -166,7 +174,9 @@ def main():
     if out.exists() or not out.parent.is_dir() or source.ROOT in out.parents:
         parser.error("Choose a new directory outside the checkout with an existing parent")
     try:
-        with tempfile.TemporaryDirectory(dir=out.parent) as folder:
+        # File providers may mutate Finder metadata on a loose .app. Keep all
+        # extractions, signing and assessments on local temporary storage.
+        with tempfile.TemporaryDirectory() as folder:
             prepare(Path(folder), out, args.notarize)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
