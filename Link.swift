@@ -81,7 +81,12 @@ final class Voice {
   let limit = DispatchSemaphore(value: 4)
   func start(_ socket: URLSessionWebSocketTask) throws {
     let a = AVAudioSession.sharedInstance()
-    try a.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
+    // The iOS 18 SDK calls the same hands-free microphone option allowBluetooth.
+    #if compiler(>=6.2)
+      try a.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
+    #else
+      try a.setCategory(.record, mode: .default, options: [.allowBluetooth])
+    #endif
     try a.setActive(true)
     let source = engine.inputNode
     let f = source.outputFormat(forBus: 0)
