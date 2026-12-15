@@ -24,5 +24,8 @@ swiftc -O -target arm64-apple-macos14 *.swift -o "$c/MacOS/Pocketdive"
 codesign --force --sign "$signer" --timestamp=none --identifier local.relay.mac.helper "$c/Helpers/relay-host"
 codesign --force --sign "$signer" --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
+# File providers may attach FinderInfo to loose app bundles in synced folders.
+# The archive preserves the signature from the clean temporary build.
+ditto -c -k --keepParent --norsrc "$app" "$out/Pocketdive-Mac.zip"
 ditto "$app" "$out/Pocketdive.app"
 productbuild --component "$app" /Applications --identifier local.relay.mac.installer --version 0.4.0 "$out/Pocketdive-Installer.pkg"

@@ -78,6 +78,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   var input: Pipe?
   var updateIcon: (() -> Void)?
   var testMode = false
+  var webReady = false
   func refresh() {
     driver = Inputs.cable != nil
     login = SMAppService.mainApp.status == .enabled
@@ -135,18 +136,22 @@ func makeCode(_ invitation: String) -> NSImage? {
   func confirmBrowser(_ code: String) {
     guard browser, let p = child, code.count == 6,
       code.allSatisfy({ $0.isNumber && $0.isASCII }) else { return }
-    let alert = NSAlert()
-    alert.messageText = "Connect phone voice to this Mac?"
-    alert.informativeText = "Check that Pocketdive shows " + code.prefix(3) + " " + code.suffix(3) +
-      ". When you unmute the phone, Pocketdive can switch your Mac input to BlackHole and start Skydive using your menu settings. Other apps using that input may hear you. Mute to stop."
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Allow this session")
-    prompt = alert
-    NSApp.activate(ignoringOtherApps: true)
-    let allowed = alert.runModal() == .alertSecondButtonReturn
-    prompt = nil
-    guard child === p else { return }
-    guard allowed else { stop(); return }
+    if testMode {
+      guard p.arguments == ["-panel", "-web-voice", "-demo"] else { stop(); return }
+    } else {
+      let alert = NSAlert()
+      alert.messageText = "Connect phone voice to this Mac?"
+      alert.informativeText = "Check that Pocketdive shows " + code.prefix(3) + " " + code.suffix(3) +
+        ". When you unmute the phone, Pocketdive can switch your Mac input to BlackHole and start Skydive using your menu settings. Other apps using that input may hear you. Mute to stop."
+      alert.addButton(withTitle: "Cancel")
+      alert.addButton(withTitle: "Allow this session")
+      prompt = alert
+      NSApp.activate(ignoringOtherApps: true)
+      let allowed = alert.runModal() == .alertSecondButtonReturn
+      prompt = nil
+      guard child === p else { return }
+      guard allowed else { stop(); return }
+    }
     do { try input?.fileHandleForWriting.write(contentsOf: Data(("allow " + code + "\n").utf8)) }
     catch { stop() }
   }
@@ -177,6 +182,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     qr = nil
     running = false
     browser = false
+    webReady = false
     if let prompt { NSApp.abortModal(); prompt.window.close() }
     clearSession()
   }
@@ -234,6 +240,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     guard parts.count == 2 else { return }
     let value = String(parts[1])
     switch parts[0] {
+    case "web": webReady = browser && value == "ready"
     case "confirm": confirmBrowser(value)
     case "ready":
       guard !browser else { return }
@@ -334,7 +341,21 @@ func makeCode(_ invitation: String) -> NSImage? {
         print("BlackHole detected:", m.driver)
         self.model.stop()
         print(ok ? "PASS: helper, pipe, ready, QR and Pocketdive artwork" : "FAIL")
-        exit(ok ? 0 : 1)
+        guard ok else { exit(1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+          print("FAIL: browser voice timeout")
+          exit(1)
+        }
+        Task { @MainActor in
+          do {
+            try await m.testVoice()
+            print("PASS: synthetic browser authentication, voice meter, mute and disconnect")
+            exit(0)
+          } catch {
+            print("FAIL: synthetic browser voice")
+            exit(1)
+          }
+        }
       }
       return
     }
