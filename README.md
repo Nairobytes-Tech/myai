@@ -1,19 +1,27 @@
 # Pocketdive
 
-**Skydive in your pocket.** Watch your Mac from iPhone Safari, talk to Skydive and let it see your phone camera. Touch gestures only change your view on the phone.
+**Skydive in your pocket.** Open the menu on your Mac, scan with your iPhone and see your screens in Safari. Talk to Skydive or show it what your phone camera sees. Touch gestures stay on your phone.
 
 ![Pocketdive sky and parachute](Web/public/sky.webp)
 
-## Start in the browser
+## Set up once
 
-1. Go to [getpocketdive.vercel.app](https://getpocketdive.vercel.app/) in Chrome on the Mac. Scan the code with the iPhone camera and open it in Safari. Check the six digits on both screens and approve on the Mac.
-2. Choose **Share a screen**. Add each screen, tab or window separately. Keep the Mac awake and both pages open.
-3. Tap **Camera** to show the phone’s view on the Mac. Keep the video visible to Skydive or use **Float video**.
-4. For voice, [set up the Mac app](HANDOFF.md) and BlackHole 2ch. Choose **Connect Mac app** on the Mac. Check the code again in the native prompt. Tap **Unmute** on the phone and verify that Skydive says Listening. **Mute** stops forwarding audio.
-5. Choose **Close** or **End session** to stop sharing. Check that Skydive is muted and the original Mac input has returned.
+1. On an Apple silicon Mac running macOS 14 or newer, run **Pocketdive-Installer.pkg**. It includes the app and the phone microphone component. You’ll need administrator approval and a restart. This is a private development build. [Build it from source](HANDOFF.md).
+2. Open **Pocketdive** from Applications. If prompted, open [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) in ChatGPT and finish setup.
+3. Grant Screen Recording to share your displays. Allow Accessibility so Pocketdive can operate Skydive’s voice button. Reopen Pocketdive if macOS asks. While voice setup is pending, you can choose **Continue with screen and camera** after granting screen access.
 
-The native iPhone viewer is optional. It uses the private network path. The Mac app still recognizes existing credentials, and both paths are view and voice only. The Mac app can also automate Skydive’s microphone with Accessibility permission.
+## Connect
 
-[Comparison and networking](ARCHITECTURE.md) · [Mac and iPhone builds](HANDOFF.md) · [Web development, testing and deployment](Web/README.md)
+Click Pocketdive in the Mac menu bar. Scan the QR with your iPhone camera and open the link in Safari. Keep the menu open until the connection starts. **Anyone who scans the code can see your displays.** Closing the menu before pairing cancels that code.
 
-Independent beta. Skydive requires a supported Mac and ChatGPT account. No affiliation with OpenAI.
+The main display opens automatically. Switch between displays at the top of your phone. Pinch to zoom, drag to pan or double-tap to fill. For a newly attached display, reconnect. Keep your Mac awake and Safari in the foreground.
+
+- **Unmute** lets you talk. Allow the phone microphone and wait for Skydive to say Listening. Other Mac apps using the default microphone may hear your voice too.
+- **Camera** opens a floating preview on the Mac. Keep it visible to Skydive. Tap again to hide it.
+- **Close** on the phone or **End session** on the Mac stops sharing. Check that Skydive is muted and your original Mac microphone is restored.
+
+The phone never sends clicks or keystrokes. There is no Mac audio return. A direct connection can work across networks. Some cellular and corporate networks require a hosted TURN service, which the beta still needs.
+
+[Connection paths and limits](ARCHITECTURE.md) · [Developer handoff](HANDOFF.md) · [Web development and deployment](Web/README.md)
+
+Pocketdive is an independent beta. Skydive requires a supported Mac and ChatGPT account. No affiliation with OpenAI.
