@@ -2,8 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -47,4 +52,51 @@ func TestRevokeWhileWaiting(t *testing.T) {
 	if _, err := recovery.wait(ctx); !errors.Is(err, context.Canceled) || time.Since(start) > time.Second {
 		t.Fatal("could not cancel")
 	}
+}
+
+type simulatedCache func(*http.Request) (*http.Response, error)
+
+func (f simulatedCache) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestLongSessionAndOfflineWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input, panel := io.Pipe()
+		defer input.Close()
+		defer panel.Close()
+		ctx, cancel, armed := watchPanel(input, &pocketVoice{})
+		defer cancel()
+		_, _ = io.WriteString(panel, "visible\n")
+		<-armed
+		time.Sleep(72 * time.Hour)
+		if ctx.Err() != nil {
+			t.Fatal("healthy session expired")
+		}
+		room, _ := newPocketRoom(true)
+		key := b64.EncodeToString(make([]byte, 32))
+		wake, _ := room.seal("wake", key)
+		now := time.Now()
+		polls := 0
+		room.client.Transport = simulatedCache(func(req *http.Request) (*http.Response, error) {
+			polls++
+			body := pocketReply{}
+			if polls == 1 {
+				return nil, errors.New("offline")
+			}
+			if time.Since(now) >= 3*time.Hour {
+				body.Box = wake
+			}
+			data, _ := json.Marshal(body)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(data)))}, nil
+		})
+		recovery := pocketRecovery{room: room}
+		next, err := recovery.wait(ctx)
+		if err != nil || next == nil || time.Since(now) < 3*time.Hour || polls > 1100 {
+			t.Fatal("expected backoff and recovery after a long outage")
+		}
+		panel.Close()
+		synctest.Wait()
+		if ctx.Err() == nil {
+			t.Fatal("panel exit did not revoke session")
+		}
+	})
 }

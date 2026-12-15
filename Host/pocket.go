@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image/jpeg"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -35,26 +36,9 @@ func runPocket(demo, local bool, displays string, viewOnly, syncVoice bool) erro
 	if demo {
 		ids = []uint32{1, 2}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	armed := make(chan struct{}, 1)
 	voice := &pocketVoice{enabled: syncVoice && !viewOnly, updates: make(chan string, 8)}
-	go func() {
-		in := bufio.NewScanner(os.Stdin)
-		for in.Scan() {
-			if in.Text() != "visible" {
-				if voice.accept(in.Text()) {
-					continue
-				}
-				break
-			}
-			select {
-			case armed <- struct{}{}:
-			default:
-			}
-		}
-		cancel()
-	}()
+	ctx, cancel, armed := watchPanel(os.Stdin, voice)
+	defer cancel()
 	room, qr := newPocketRoom(local)
 	// The first handshake is still short-lived. After approval the parent
 	// pipe owns the lifetime, including while a phone tab is suspended.
@@ -115,6 +99,30 @@ func runPocket(demo, local bool, displays string, viewOnly, syncVoice bool) erro
 		emit("recovering", "1")
 		qr = ""
 	}
+}
+
+// The lifetime belongs to the parent process. The visible acknowledgment
+// must still come from that process before the first frame can be requested.
+func watchPanel(parent io.Reader, voice *pocketVoice) (context.Context, context.CancelFunc, <-chan struct{}) {
+	ctx, cancel := context.WithCancel(context.Background())
+	armed := make(chan struct{}, 1)
+	go func() {
+		in := bufio.NewScanner(parent)
+		for in.Scan() {
+			if in.Text() != "visible" {
+				if voice.accept(in.Text()) {
+					continue
+				}
+				break
+			}
+			select {
+			case armed <- struct{}{}:
+			default:
+			}
+		}
+		cancel()
+	}()
+	return ctx, cancel, armed
 }
 
 var transportLost = errors.New("connection interrupted")
