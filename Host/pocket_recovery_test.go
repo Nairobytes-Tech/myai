@@ -100,3 +100,32 @@ func TestLongSessionAndOfflineWait(t *testing.T) {
 		}
 	})
 }
+
+func TestCloseNoticeSurvivesSlowCache(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		room, _ := newPocketRoom(true)
+		r := pocketRecovery{room: room}
+		requests := 0
+		var notice string
+		room.client.Transport = simulatedCache(func(req *http.Request) (*http.Response, error) {
+			requests++
+			var payload map[string]string
+			if json.NewDecoder(req.Body).Decode(&payload) != nil || payload["slot"] != "close" {
+				t.Fatal("expected close")
+			}
+			if requests == 1 {
+				return nil, errors.New("temporary outage")
+			}
+			time.Sleep(750 * time.Millisecond)
+			if req.Context().Err() != nil {
+				t.Fatal("notification canceled early")
+			}
+			notice = payload["box"]
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		})
+		r.end()
+		if _, err := r.request(room, pocketReply{Closed: notice}); !errors.Is(err, errPhoneClosed) || requests != 2 {
+			t.Fatal("close not delivered")
+		}
+	})
+}

@@ -30,6 +30,17 @@ export class Reconnect {
     const pause = failed ? Math.min(10000, 500 * 2 ** Math.min(5, this.failures++)) : 0
     this.timer = window.setTimeout(() => void this.poll(), pause)
   }
+  // A Close can land just after a wake request. Keep checking only for
+  // authenticated revocation during negotiation, without spawning another room.
+  private async watchClose(box: Recovery, signal: AbortSignal) {
+    if (signal.aborted) return
+    try {
+      if ((await box.read(signal)) === "end" && !signal.aborted) return this.ended()
+    } catch {
+      // Transport recovery already owns timeout and retry.
+    }
+    if (!signal.aborted) this.timer = window.setTimeout(() => void this.watchClose(box, signal), 3000)
+  }
   private async poll() {
     if (this.paused || (this.phone && document.hidden)) return
     const ctl = (this.controller = new AbortController())
@@ -44,6 +55,7 @@ export class Reconnect {
         if (key && key !== this.attempted) {
           this.attempted = key
           this.paused = true
+          this.timer = window.setTimeout(() => void this.watchClose(box, ctl.signal), 1500)
           this.connect(key)
           return
         }

@@ -21,6 +21,7 @@ npm run build
 mkdir -p ../.build
 (cd ../Host && go build -trimpath -o ../.build/pocketdive-host .)
 npm run test:menu
+node tests/isolation.mjs
 REJECT=wrong npm run test:menu
 REJECT=cancel npm run test:menu
 REJECT=mac npm run test:menu
@@ -39,10 +40,11 @@ REJOIN=1 MEDIA=mac WEBKIT=1 HELPER=1 npm test
 REJOIN=1 GAP_SECONDS=145 npm run test:menu
 WEBKIT=1 REJOIN=1 FLAKY=1 HANDOFF=1 npm run test:menu
 END_OFFLINE=mac npm run test:menu
+END_OFFLINE=mac LATE_CLOSE=1 npm run test:menu
 END_OFFLINE=phone npm run test:menu
 ```
 
-ISOLATION copies the encrypted tab value into a separate browser profile and checks that it cannot rejoin. REJECT tests incorrect digits, phone cancellation, a closed parent pipe or timeout. WRONG tests incorrect digits on the desktop site. REJOIN exercises a transport loss and a reload of the phone tab. In the menu test it also simulates a hidden phone, verifies the key rotates and checks the second display’s pixels. GAP_SECONDS sets the real time to keep that phone offline. FLAKY forces two failed wake requests. END_OFFLINE checks revocation with no data channel and with the signaling service reachable. The Go tests use a simulated clock to exercise a 72-hour session and three-hour outage.
+The isolation script pairs two separate test Macs with two browser profiles and verifies that entering the other phone’s digits cannot grant access. LATE_CLOSE ends access while the phone is already asking for a new connection. ISOLATION copies the encrypted tab value into a separate browser profile and checks that it cannot rejoin. REJECT tests incorrect digits, phone cancellation, a closed parent pipe or timeout. WRONG tests incorrect digits on the desktop site. REJOIN exercises a transport loss and a reload of the phone tab. In the menu test it also simulates a hidden phone, verifies the key rotates and checks the second display’s pixels. GAP_SECONDS sets the real time to keep that phone offline. FLAKY forces two failed wake requests. END_OFFLINE checks revocation with no data channel and with the signaling service reachable. The Go tests use a simulated clock to exercise a 72-hour session and three-hour outage.
 
 Mac 0.4.3 and later can confirm Stop listening in the menu connection. The test harness simulates the Accessibility results over the helper pipe. It checks stopping, retry while muted, a stale reply, an unconfirmed stop and continued camera and screen delivery. Set `STOP_TIMEOUT=1` to drop one reply or `NO_SYNC=1` to test manual control.
 

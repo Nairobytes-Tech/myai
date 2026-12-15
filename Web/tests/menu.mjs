@@ -496,12 +496,27 @@ try {
     await page.getByText("Reconnecting…", { exact: true }).waitFor()
     await until(() => recovering, "waiting for phone")
     if (process.env.END_OFFLINE === "mac") {
+      if (process.env.LATE_CLOSE) {
+        // The phone has already requested a fresh room when the Mac ends.
+        const waking = page.waitForRequest(
+          (r) =>
+            new URL(r.url()).pathname === "/api/pair" &&
+            r.method() === "POST" &&
+            r.postDataJSON()?.slot === "wake",
+        )
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", { get: () => false, configurable: true })
+          document.dispatchEvent(new Event("visibilitychange"))
+        })
+        await waking
+      }
       host.stdin.end()
       await until(() => ended, "Mac ended")
-      await page.evaluate(() => {
-        Object.defineProperty(document, "hidden", { get: () => false, configurable: true })
-        document.dispatchEvent(new Event("visibilitychange"))
-      })
+      if (!process.env.LATE_CLOSE)
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", { get: () => false, configurable: true })
+          document.dispatchEvent(new Event("visibilitychange"))
+        })
       await page.getByText("Session closed").waitFor()
     } else await button("Close").click()
     await until(() => ended, "revocation while disconnected")

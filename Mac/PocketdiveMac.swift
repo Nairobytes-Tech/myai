@@ -311,8 +311,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     if let p, p.isRunning {
       if graceful {
         // EOF cancels capture immediately. Let the helper send its final
-        // control message so Safari can distinguish Close from network loss.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+        // control message and encrypted Close notice after capture stops.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
           if p.isRunning { p.terminate() }
         }
       } else { p.terminate() }
