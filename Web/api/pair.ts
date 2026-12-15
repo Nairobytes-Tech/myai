@@ -2,13 +2,25 @@ import { getCache, ipAddress } from "@vercel/functions"
 import { createHash } from "node:crypto"
 
 // Short-lived rendezvous only. The capability in the URL fragment and the
-// plaintext descriptions stay in the browsers. A room can never authorize input.
+// plaintext descriptions stay on the paired devices. A room can never authorize input.
 const db = getCache({ namespace: "pd2" })
 const reply = (value: object, status = 200) =>
   Response.json(value, { status, headers: { "cache-control": "no-store" } })
-type Room = { expire: number; owner: string }
+type Room = { expire: number; owner: string; turn: boolean }
 const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const isToken = (t: unknown) => typeof t === "string" && /^[0-9a-f]{64}$/.test(t)
+// Authorize the metered service separately from opening a free pairing room.
+// Only hashes are registered. Optional Unix deadlines limit temporary lab access.
+function allowedHost(req: Request) {
+  const access = req.headers.get("x-pocketdive-host")
+  if (!access || !isToken(access)) return false
+  const id = hash(access)
+  return (process.env.TURN_HOST_HASHES || "").split(",").some((entry) => {
+    const [registered, deadline] = entry.trim().split(":")
+    return registered === id && (deadline === undefined || Number(deadline) > Date.now() / 1000)
+  })
+}
+
 const limits = new Map<string, number>()
 let minute = -1
 function limited(req: Request, key: string, max: number) {
@@ -46,12 +58,13 @@ export default {
     if (action === "create") {
       if (!isToken(owner) || room) return reply({}, 409)
       if (limited(req, "open", 24)) return reply({}, 429)
+      const turn = !!(process.env.TURN_KEY_ID && process.env.TURN_KEY_API_TOKEN && allowedHost(req))
       await db.set(
         key("room"),
-        { expire: Date.now() + 300000, owner: hash(owner) },
+        { expire: Date.now() + 300000, owner: hash(owner), turn },
         { ttl: 300, name: "invite" },
       )
-      return reply({ ok: true, turn: !!(process.env.TURN_KEY_ID && process.env.TURN_KEY_API_TOKEN) })
+      return reply({ ok: true, turn })
     }
     if (!room || Date.now() >= room.expire) return reply({}, 410)
     if (action === "end") {
@@ -62,8 +75,16 @@ export default {
     if (action === "turn") {
       const keyId = process.env.TURN_KEY_ID,
         secret = process.env.TURN_KEY_API_TOKEN
-      if (!keyId || !secret || !isToken(owner) || room.owner !== hash(owner)) return reply({}, 403)
-      if (limited(req, "turn", 4) || !(await db.get(key("hello"))) || (await db.get(key("turn"))))
+      if (
+        !room.turn ||
+        !allowedHost(req) ||
+        !keyId ||
+        !secret ||
+        !isToken(owner) ||
+        room.owner !== hash(owner)
+      )
+        return reply({}, 403)
+      if (limited(req, "turn", 10) || !(await db.get(key("hello"))) || (await db.get(key("turn"))))
         return reply({}, 429)
       await db.set(key("turn"), true, { ttl: 300, name: "turn" })
       // Ephemeral TURN username/password only. The service token never leaves this function.
@@ -73,7 +94,11 @@ export default {
           "/credentials/generate-ice-servers",
         {
           method: "POST",
-          headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
+          headers: {
+            Authorization: "Bearer " + secret,
+            "User-Agent": "Pocketdive/0.4",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ ttl: 7200 }),
           signal: AbortSignal.timeout(4000),
         },

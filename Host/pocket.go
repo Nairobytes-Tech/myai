@@ -52,6 +52,52 @@ func runPocket(demo, local bool, displays string, viewOnly bool) error {
 		cancel()
 	}()
 	room, qr := newPocketRoom(local)
+	// A resume key is delivered over the established DTLS channel, never in
+	// the original QR or a URL. Each successful connection rotates it. All
+	// retries share the same parent, display allowlist and two-hour deadline.
+	started := false
+	defer func() {
+		if started {
+			emit("session", "-")
+		}
+	}()
+	for {
+		next, link := newPocketRoom(local)
+		_, secret, _ := strings.Cut(link, "#pocket=")
+		onReady := func(ctx context.Context) error {
+			if started {
+				emit("recovering", "0")
+				return nil
+			}
+			started = true
+			emit("session", "pocket")
+			select {
+			case <-armed:
+				return nil
+			case <-time.After(6 * time.Second):
+				return pairingFailed
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		err := connectPocket(ctx, room, qr, secret, onReady, demo, viewOnly, ids)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if !started || !errors.Is(err, transportLost) {
+			return err
+		}
+		emit("photo", "-")
+		emit("recovering", "1")
+		room, qr = next, ""
+	}
+}
+
+var transportLost = errors.New("connection interrupted")
+
+func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, onReady func(context.Context) error, demo, viewOnly bool, ids []uint32) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
 	var channel, pictures *webrtc.DataChannel
 	ready := make(chan struct{}, 2)
 	packets := make(chan webrtc.DataChannelMessage, 64)
@@ -112,7 +158,7 @@ func runPocket(demo, local bool, displays string, viewOnly bool) error {
 	}
 	pairing, expire := context.WithTimeout(ctx, 2*time.Minute)
 	defer expire()
-	pc, err := room.negotiate(pairing, qr, bind)
+	pc, err := room.negotiate(pairing, qr, bind, demo && os.Getenv("POCKETDIVE_TEST_TURN_ONLY") == "1")
 	if err != nil {
 		room.end()
 		return pairingFailed
@@ -136,16 +182,29 @@ func runPocket(demo, local bool, displays string, viewOnly bool) error {
 	case <-pairing.Done():
 		return pairingFailed
 	}
-	emit("session", "pocket")
-	defer emit("session", "-")
-	select {
-	case <-armed:
-	case <-time.After(6 * time.Second):
-		return pairingFailed
-	case <-ctx.Done():
-		return nil
+	if err := onReady(ctx); err != nil {
+		return err
 	}
-	return servePocket(ctx, cancel, demo, viewOnly, ids, channel, pictures, packets, photos)
+	expire()
+	if demo {
+		if pair, e := pc.SCTP().Transport().ICETransport().GetSelectedCandidatePair(); e == nil && pair != nil {
+			if pair.Local.Typ == webrtc.ICECandidateTypeRelay || pair.Remote.Typ == webrtc.ICECandidateTypeRelay {
+				emit("path", "turn")
+			} else {
+				emit("path", "direct")
+			}
+		}
+	}
+	err = servePocket(ctx, cancel, demo, viewOnly, ids, channel, pictures, packets, photos, secret)
+	cancel()
+	if !errors.Is(err, transportLost) || parent.Err() != nil {
+		// Tell Safari that an intentional stop must not start a recovery.
+		if channel.ReadyState() == webrtc.DataChannelStateOpen {
+			_ = channel.SendText("ended")
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	return err
 }
 
 func sendPicture(dc *webrtc.DataChannel, id int, b []byte) error {
@@ -168,14 +227,14 @@ func sendPicture(dc *webrtc.DataChannel, id int, b []byte) error {
 	return nil
 }
 
-func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly bool, ids []uint32, dc, images *webrtc.DataChannel, packets <-chan webrtc.DataChannelMessage, photos <-chan []byte) error {
+func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly bool, ids []uint32, dc, images *webrtc.DataChannel, packets <-chan webrtc.DataChannelMessage, photos <-chan []byte, resume string) error {
 	send := func(s string) {
 		if dc.SendText(s) != nil {
 			cancel()
 		}
 	}
 	driver := !viewOnly && (demo || cableAvailable())
-	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver})
+	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver, "resume": resume})
 	send(string(info))
 	// Limit capture to one outstanding frame. A slow phone cannot grow a queue.
 	requests := make(chan int, 1)
@@ -231,10 +290,10 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return transportLost
 		case <-tick.C:
 			if time.Since(lastSignal) > 20*time.Second {
-				return nil
+				return transportLost
 			}
 			if speaking && time.Since(lastPCM) > 2*time.Second {
 				mute()

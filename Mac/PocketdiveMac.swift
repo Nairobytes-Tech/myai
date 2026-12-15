@@ -47,6 +47,8 @@ func makeCode(_ invitation: String) -> NSImage? {
   @Published var browser = false
   @Published var pocket = false
   @Published var pairing = false
+  @Published var recovering = false
+  private var activeSession: NSObjectProtocol?
   @Published var privateMode = false
   @Published var screenOK = false
   @Published var accessOK = false
@@ -233,6 +235,9 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
   }
   func clearSession() {
+    if let activeSession { ProcessInfo.processInfo.endActivity(activeSession) }
+    activeSession = nil
+    recovering = false
     preview.hide()
     cameraOn = false
     voice = false
@@ -247,12 +252,21 @@ func makeCode(_ invitation: String) -> NSImage? {
     rotate?.cancel()
     rotate = nil
     pairing = false
+    let graceful = pocket && connected
     pocket = false
     let p = child
     child = nil
     try? input?.fileHandleForWriting.close()
     input = nil
-    if p?.isRunning == true { p?.terminate() }
+    if let p, p.isRunning {
+      if graceful {
+        // EOF cancels capture immediately. Let the helper send its final
+        // control message so Safari can distinguish Close from network loss.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+          if p.isRunning { p.terminate() }
+        }
+      } else { p.terminate() }
+    }
     qr = nil
     running = false
     browser = false
@@ -281,6 +295,11 @@ func makeCode(_ invitation: String) -> NSImage? {
     let control = Pipe()
     p.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/pocketdive-host")
     p.arguments = arguments
+    if arguments.contains("-pocket"), !testMode, let access = TurnAccess.access {
+      var environment = ProcessInfo.processInfo.environment
+      environment["POCKETDIVE_TURN_ACCESS"] = access
+      p.environment = environment
+    }
     p.standardOutput = pipe
     p.standardInput = control
     p.standardError = FileHandle.nullDevice
@@ -341,6 +360,17 @@ func makeCode(_ invitation: String) -> NSImage? {
         guard !Task.isCancelled, let self, self.pocket, !self.connected, !self.pairing else { return }
         self.startPocket()
       }
+    case "recovering":
+      guard pocket, connected else { return }
+      recovering = value == "1"
+      if recovering {
+        preview.hide()
+        cameraOn = false
+        voice = false
+        level = 0
+        route()
+        updateIcon?()
+      }
     case "pairing":
       if pocket { pairing = true; qr = nil }
     case "photo":
@@ -371,6 +401,10 @@ func makeCode(_ invitation: String) -> NSImage? {
         if pocket {
           guard popoverOpen, value == "pocket" else { stop(); return }
           connected = true
+          if !testMode {
+            activeSession = ProcessInfo.processInfo.beginActivity(
+              options: [.idleSystemSleepDisabled], reason: "Pocketdive phone session")
+          }
           qr = nil
           pairing = false
           rotate?.cancel()
@@ -556,6 +590,10 @@ func makeCode(_ invitation: String) -> NSImage? {
 }
 @main struct Main {
   @MainActor static func main() {
+    if CommandLine.arguments.contains("--turn-id") {
+      print(TurnAccess.enrollmentID())
+      return
+    }
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate

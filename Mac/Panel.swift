@@ -108,8 +108,10 @@ struct Panel: View {
 
   private var live: some View {
     VStack(alignment: .leading, spacing: 14) {
-      heading(m.connected ? "iPhone connected" : "Connecting…", "iphone.gen3")
-      if m.pocket {
+      heading(m.recovering ? "Reconnecting…" : m.connected ? "iPhone connected" : "Connecting…", "iphone.gen3")
+      if m.recovering {
+        detail("Your screen, microphone and camera are paused. Keep Safari open on your iPhone to reconnect within two minutes.")
+      } else if m.pocket {
         detail(m.offeredDisplays == 1 ? "Your Mac display is visible on your phone." :
           "All \(m.offeredDisplays) displays are available on your phone.")
         Label(m.cameraOn ? "Phone camera on" : "Phone camera off", systemImage: m.cameraOn ? "video.fill" : "video.slash")

@@ -14,7 +14,8 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strings"
+	"os"
+	"regexp"
 	"time"
 
 	"github.com/pion/ice/v4"
@@ -65,6 +66,11 @@ func (r *pocketRoom) api(ctx context.Context, action, slot, box string) (pocketR
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", r.origin)
+	if (action == "create" || action == "turn") && r.origin == webOrigin {
+		if access := os.Getenv("POCKETDIVE_TURN_ACCESS"); len(access) == 64 {
+			req.Header.Set("X-Pocketdive-Host", access)
+		}
+	}
 	resp, err := r.client.Do(req)
 	if err != nil {
 		return result, err
@@ -148,12 +154,16 @@ func usableLocalIP(ip, preferred net.IP) bool {
 	return preferred == nil || ip.To4() != nil || ip.IsPrivate() || ip.Equal(preferred)
 }
 
-func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc.PeerConnection) error) (*webrtc.PeerConnection, error) {
+var cloudflareICE = regexp.MustCompile(`^(stun:stun[.]cloudflare[.]com:(443|3478)|turns?:turn[.]cloudflare[.]com:(80|443|3478|5349)([?]transport=(udp|tcp))?)$`)
+
+func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc.PeerConnection) error, forceTURN bool) (*webrtc.PeerConnection, error) {
 	created, e := r.api(ctx, "create", "", "")
 	if e != nil {
 		return nil, e
 	}
-	emit("pocket", qr)
+	if qr != "" {
+		emit("pocket", qr)
+	}
 	var nonce string
 	if r.read(ctx, "hello", &nonce) != nil || len(nonce) != 64 {
 		return nil, pairingFailed
@@ -161,14 +171,16 @@ func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc
 	if _, e := hex.DecodeString(nonce); e != nil {
 		return nil, pairingFailed
 	}
-	emit("pairing", "1")
+	if qr != "" {
+		emit("pairing", "1")
+	}
 	servers := []webrtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
 	var extra []webrtc.ICEServer
 	if created.Turn {
 		if reply, err := r.api(ctx, "turn", "", ""); err == nil {
 			for _, server := range reply.ICEServers {
 				for _, url := range server.URLs {
-					if !strings.HasPrefix(url, "turn:turn.cloudflare.com:") && !strings.HasPrefix(url, "turns:turn.cloudflare.com:") && !strings.HasPrefix(url, "stun:stun.cloudflare.com:") {
+					if !cloudflareICE.MatchString(url) {
 						return nil, pairingFailed
 					}
 				}
@@ -183,7 +195,14 @@ func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc
 	// candidates without racing a multicast lookup for those names.
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	api := webrtc.NewAPI(webrtc.WithSettingEngine(settings))
-	pc, e := api.NewPeerConnection(webrtc.Configuration{ICEServers: append(servers, extra...)})
+	config := webrtc.Configuration{ICEServers: append(servers, extra...)}
+	if forceTURN {
+		if len(extra) == 0 {
+			return nil, pairingFailed
+		}
+		config.ICETransportPolicy = webrtc.ICETransportPolicyRelay
+	}
+	pc, e := api.NewPeerConnection(config)
 	if e != nil {
 		return nil, e
 	}

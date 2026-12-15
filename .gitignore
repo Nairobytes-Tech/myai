@@ -17,3 +17,5 @@ xcuserdata/
 Host/host
 PocketdiveHost-Mac
 PocketdiveHost-Windows.exe
+
+.cloudflare/
