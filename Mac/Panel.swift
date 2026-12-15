@@ -234,8 +234,9 @@ struct Panel: View {
       .disabled(m.voice)
     setting("Sync Skydive’s mic",
       "Unmute on your phone to start listening in Skydive. Mute to stop.", $m.autoListen)
-      .disabled(m.voice)
-    if m.voice { detail("Mute your phone before changing voice settings.") }
+      .disabled(m.voice || (m.pocket && m.connected))
+    if m.pocket && m.connected { detail("Change Skydive sync after this session.") }
+    else if m.voice { detail("Mute your phone before changing voice settings.") }
     Divider()
     HStack {
       Button("Open Skydive  ⌃Space") { m.shortcut(false) }

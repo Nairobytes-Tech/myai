@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor extension Model {
   // Exercise the QR gate without asking macOS for a permission or making a room.
   func testSetup() -> Bool {
-    guard testMode, child == nil else { return false }
+    guard testMode, child == nil, testStopListening() else { return false }
     let sample = Model()
     sample.testMode = true
     sample.driver = true
@@ -32,6 +32,33 @@ import SwiftUI
         }
       }
     }
+    return true
+  }
+
+  // Simulated Accessibility states only. Never press a real mic in a build.
+  private func testStopListening() -> Bool {
+    var live = StopListening(starting: false)
+    guard live.check(.stop) == .press else { return false }
+    live.pressed(.stop)
+    for _ in 0..<8 {
+      guard live.check(.stop) == .wait else { return false }
+    }
+    guard live.check(nil) == .wait else { return false }
+    for _ in 0..<3 { guard live.check(.start) == .wait else { return false } }
+    guard live.check(.start) == .confirmed else { return false }
+    var idle = StopListening(starting: false)
+    for _ in 0..<8 { guard idle.check(.start) != .press else { return false } }
+    var connecting = StopListening(starting: true)
+    for _ in 0..<5 { guard connecting.check(.start) == .wait else { return false } }
+    guard connecting.check(.pending) == .press else { return false }
+    connecting.pressed(.pending)
+    for _ in 0..<3 { guard connecting.check(.pending) == .wait else { return false } }
+    guard connecting.check(.stop) == .press else { return false }
+    connecting.pressed(.stop)
+    for _ in 0..<3 { guard connecting.check(.start) == .wait else { return false } }
+    guard connecting.check(.start) == .confirmed else { return false }
+    var unavailable = StopListening(starting: false)
+    for _ in 0..<34 { guard unavailable.check(nil) == .wait else { return false } }
     return true
   }
 }

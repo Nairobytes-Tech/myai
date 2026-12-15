@@ -73,10 +73,11 @@ func makeCode(_ invitation: String) -> NSImage? {
   @Published var running = false
   @Published var connected = false
   let listening = Listening()
+  private var stopRequest: String?
   @Published var autoListen = UserDefaults.standard.object(forKey: "autoListen") as? Bool ?? true {
     didSet {
       UserDefaults.standard.set(autoListen, forKey: "autoListen")
-      if !autoListen { listening.finish() } else if voice { listening.start(remote: true) }
+      if !autoListen { finishListening() } else if voice { listening.start(remote: true) }
     }
   }
   @Published var voice = false
@@ -158,7 +159,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     let all = [first] + ids.filter { $0 != first }
     offeredDisplays = all.count
     let flags = ["-panel", "-pocket", "-displays", all.map { String($0) }.joined(separator: ",")]
-    launch(flags + (testMode ? ["-demo"] : []) + (viewOnly ? ["-no-voice"] : []))
+    let sync = autoListen && !viewOnly ? ["-sync-voice"] : []
+    launch(flags + (testMode ? ["-demo"] : []) + (viewOnly ? ["-no-voice"] : []) + sync)
   }
   func privateSharing(_ active: Bool) {
     if pocket && !connected { stop() }
@@ -237,14 +239,32 @@ func makeCode(_ invitation: String) -> NSImage? {
   }
   func route() {
     if testMode { return }
-    if !voice { listening.finish() }
-    if voice && automatic {
+    if !voice { finishListening(); return }
+    stopRequest = nil
+    if automatic {
       if !Inputs.activate() { notice = "Couldn’t switch to the phone microphone. Check voice setup and try again." }
     } else {
       Inputs.restore()
     }
   }
+  func feedback(_ line: String) {
+    guard pocket, connected, !recovering, !viewOnly, !testMode, let input else { return }
+    try? input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
+  }
+  private func finishListening() {
+    guard !testMode else { return }
+    listening.finish(force: stopRequest != nil) { [weak self] confirmed in
+      guard let self, !voice else { return }
+      // Do not expose the physical Mac mic to a listener that may still be on.
+      if confirmed { Inputs.restore() }
+      if let id = stopRequest {
+        stopRequest = nil
+        feedback((confirmed ? "stopped " : "unknown ") + id)
+      }
+    }
+  }
   func clearSession() {
+    stopRequest = nil
     if let activeSession { ProcessInfo.processInfo.endActivity(activeSession) }
     activeSession = nil
     recovering = false
@@ -374,6 +394,7 @@ func makeCode(_ invitation: String) -> NSImage? {
       guard pocket, connected else { return }
       recovering = value == "1"
       if recovering {
+        stopRequest = nil
         preview.hide()
         cameraOn = false
         voice = false
@@ -436,6 +457,11 @@ func makeCode(_ invitation: String) -> NSImage? {
       route()
       if voice && autoListen && !testMode { listening.start(remote: true) }
       updateIcon?()
+    case "stop-listening":
+      guard pocket, connected, !recovering, !viewOnly, !testMode, !voice, autoListen,
+        let number = UInt32(value), number > 0, String(number) == value else { return }
+      stopRequest = value
+      finishListening()
     case "peak": level = min(18, Int(18 * sqrt(Double(value).map { $0 / 32768 } ?? 0)))
     case "delay": delay = value + " ms"
     case "error":
@@ -482,7 +508,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
     let key = access ? "Accessibility" : "ScreenCapture"
     NSWorkspace.shared.open(
-      URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + key)!)
+      URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_" + key)!)
     guard fromSetup else { return }
     permissionWait = Task { @MainActor [weak self] in
       for _ in 0..<120 {
@@ -552,7 +578,7 @@ func makeCode(_ invitation: String) -> NSImage? {
         print("BlackHole detected:", m.driver)
         self.model.stop()
         guard m.testSetup() else { print("FAIL: menu setup"); exit(1) }
-        print("PASS: simulated permission change, menu placement and menu mark")
+        print("PASS: simulated stop confirmation, permission change and menu layout")
         print(ok ? "PASS: helper, pipe, QR, artwork, microphone package and license" : "FAIL")
         guard ok else { exit(1) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
@@ -571,6 +597,9 @@ func makeCode(_ invitation: String) -> NSImage? {
         }
       }
       return
+    }
+    model.listening.ready = { [weak self] in
+      if let self, self.model.voice { self.model.feedback("listening") }
     }
     model.listening.report = { [weak self] text in self?.model.notice = text }
     if !model.listening.register() {
@@ -602,7 +631,11 @@ func makeCode(_ invitation: String) -> NSImage? {
     {
       model.share(true)
     } else if !model.browser {
-      toggle()
+      // The status button may not have a screen until the next AppKit pass.
+      DispatchQueue.main.async { [weak self] in
+        guard let self, !self.pop.isShown, self.model.child == nil else { return }
+        self.toggle()
+      }
     }
   }
   func popoverDidClose(_ notification: Notification) {
