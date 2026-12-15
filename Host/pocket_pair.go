@@ -1,0 +1,195 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"github.com/pion/webrtc/v4"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// The menu and Safari use the same encrypted rendezvous as Web/src/pair.ts.
+// The URL fragment is never sent to the service. No R1 identity is involved.
+type pocketRoom struct {
+	origin, id, owner string
+	box               cipher.AEAD
+	client            *http.Client
+}
+type pocketReply struct {
+	Box        string
+	Relay      bool
+	ICEServers []webrtc.ICEServer
+}
+
+var pairingFailed = errors.New("phone pairing unavailable")
+
+func newPocketRoom(local bool) (*pocketRoom, string) {
+	origin := webOrigin
+	if local {
+		origin = "http://127.0.0.1:5173"
+	}
+	key := make([]byte, 32)
+	owner := make([]byte, 32)
+	rand.Read(key)
+	rand.Read(owner)
+	digest := sha256.Sum256(key)
+	block, _ := aes.NewCipher(key)
+	box, _ := cipher.NewGCM(block)
+	client := &http.Client{Timeout: 9 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	room := &pocketRoom{origin, hex.EncodeToString(digest[:]), hex.EncodeToString(owner), box, client}
+	return room, origin + "/#pocket=" + b64.EncodeToString(key)
+}
+func (r *pocketRoom) api(ctx context.Context, action, slot, box string) (pocketReply, error) {
+	var result pocketReply
+	data := map[string]string{"id": r.id, "action": action, "slot": slot, "box": box}
+	if action != "read" {
+		data["owner"] = r.owner
+	}
+	body, _ := json.Marshal(data)
+	req, err := http.NewRequestWithContext(ctx, "POST", r.origin+"/api/pair", bytes.NewReader(body))
+	if err != nil {
+		return result, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", r.origin)
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return result, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return result, pairingFailed
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, 64000)).Decode(&result)
+	return result, err
+}
+func (r *pocketRoom) end() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, _ = r.api(ctx, "end", "", "")
+}
+func (r *pocketRoom) read(ctx context.Context, slot string, to any) error {
+	for retries := 0; ; {
+		result, err := r.api(ctx, "read", slot, "")
+		if err != nil {
+			retries++
+			if retries > 2 {
+				return pairingFailed
+			}
+		} else {
+			retries = 0
+			if result.Box != "" {
+				data, e := base64.StdEncoding.DecodeString(result.Box)
+				if e != nil || len(data) < 28 {
+					return pairingFailed
+				}
+				plain, e := r.box.Open(nil, data[:12], data[12:], []byte(slot))
+				if e != nil {
+					return pairingFailed
+				}
+				return json.Unmarshal(plain, to)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(650 * time.Millisecond):
+		}
+	}
+}
+func (r *pocketRoom) offer(ctx context.Context, nonce string, desc *webrtc.SessionDescription, ice []webrtc.ICEServer) error {
+	value := map[string]any{"nonce": nonce, "offer": desc}
+	if len(ice) > 0 {
+		value["iceServers"] = ice
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	iv := make([]byte, 12)
+	rand.Read(iv)
+	data := r.box.Seal(iv, iv, raw, []byte("offer"))
+	_, err = r.api(ctx, "send", "offer", base64.StdEncoding.EncodeToString(data))
+	return err
+}
+func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc.PeerConnection) error) (*webrtc.PeerConnection, error) {
+	created, e := r.api(ctx, "create", "", "")
+	if e != nil {
+		return nil, e
+	}
+	emit("pocket", qr)
+	var nonce string
+	if r.read(ctx, "hello", &nonce) != nil || len(nonce) != 64 {
+		return nil, pairingFailed
+	}
+	if _, e := hex.DecodeString(nonce); e != nil {
+		return nil, pairingFailed
+	}
+	emit("pairing", "1")
+	ice := []webrtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
+	var extra []webrtc.ICEServer
+	if created.Relay {
+		if reply, err := r.api(ctx, "relay", "", ""); err == nil {
+			for _, server := range reply.ICEServers {
+				for _, url := range server.URLs {
+					if !strings.HasPrefix(url, "turn:turn.cloudflare.com:") && !strings.HasPrefix(url, "turns:turn.cloudflare.com:") && !strings.HasPrefix(url, "stun:stun.cloudflare.com:") {
+						return nil, pairingFailed
+					}
+				}
+				extra = append(extra, server)
+			}
+		}
+	}
+	pc, e := webrtc.NewPeerConnection(webrtc.Configuration{ICEServers: append(ice, extra...)})
+	if e != nil {
+		return nil, e
+	}
+	success := false
+	defer func() {
+		if !success {
+			_ = pc.Close()
+		}
+	}()
+	if e = bind(pc); e != nil {
+		return nil, e
+	}
+	desc, e := pc.CreateOffer(nil)
+	if e != nil {
+		return nil, e
+	}
+	gathered := webrtc.GatheringCompletePromise(pc)
+	if e = pc.SetLocalDescription(desc); e != nil {
+		return nil, e
+	}
+	select {
+	case <-gathered:
+	case <-time.After(4 * time.Second):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if e = r.offer(ctx, nonce, pc.LocalDescription(), extra); e != nil {
+		return nil, e
+	}
+	var answer struct {
+		Nonce  string
+		Answer webrtc.SessionDescription
+	}
+	if r.read(ctx, "answer", &answer) != nil || answer.Nonce != nonce || answer.Answer.Type != webrtc.SDPTypeAnswer {
+		return nil, pairingFailed
+	}
+	if e = pc.SetRemoteDescription(answer.Answer); e != nil {
+		return nil, e
+	}
+	success = true
+	return pc, nil
+}

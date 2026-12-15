@@ -105,7 +105,16 @@ func main() {
 	demo := flag.Bool("demo", false, "Loopback simulator with synthetic frames and no desktop permissions")
 	flag.BoolVar(&panel, "panel", false, "Private menu bar pipe")
 	webVoice := flag.Bool("web-voice", false, "A single approved browser audio session on loopback")
+	pocket := flag.Bool("pocket", false, "One-time menu bar QR for Safari")
+	local := flag.Bool("local-pair", false, "Use the localhost signaling endpoint in demo mode only")
+	displays := flag.String("displays", "0", "Approved display IDs from the Mac menu")
 	flag.Parse()
+	if *pocket {
+		if runPocket(*demo, *local, *displays) != nil {
+			emit("error", "pair")
+		}
+		return
+	}
 	if *webVoice {
 		check(runWebVoice(*demo))
 		return

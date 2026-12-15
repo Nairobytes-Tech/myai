@@ -110,3 +110,6 @@ func play(b []byte) bool {
 	n, _, _ = mm.NewProc("waveOutWrite").Call(out, uintptr(unsafe.Pointer(&p.h)), unsafe.Sizeof(p.h))
 	return n == 0
 }
+
+func captureDisplay(_ uint32) []byte { return capture() }
+func cableAvailable() bool           { return false }
