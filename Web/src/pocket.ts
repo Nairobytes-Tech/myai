@@ -76,6 +76,7 @@ export class Pocket {
     this.hello()
   }
   private hello() {
+    if (this.closed) return
     if (this.ready && this.control?.readyState === "open" && this.images?.readyState === "open") {
       this.ready = false
       this.send("ready")
@@ -200,9 +201,13 @@ export class Pocket {
     clearInterval(this.heartbeat)
     this.stopMic()
     this.stopCamera()
-    if (notify) this.send("bye")
+    this.view = undefined
+    this.parts = []
+    if (this.images) this.images.onmessage = null
     URL.revokeObjectURL(this.url)
-    this.images?.close()
-    this.control?.close()
+    // Closing the picture channel first can look like a network loss to the
+    // Mac and start a recovery instead of ending the session. Session owns
+    // the peer and closes both channels after the control message drains.
+    if (notify) this.send("bye")
   }
 }

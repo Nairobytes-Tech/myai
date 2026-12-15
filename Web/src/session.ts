@@ -174,7 +174,7 @@ export class Session {
       const pc = this.pc
       pc.onconnectionstatechange = null
       // Give the ordered channel a moment to deliver an intentional Close.
-      if (this.pocket) window.setTimeout(() => pc.close(), 200)
+      if (this.pocket && this.state.phase === "live") window.setTimeout(() => pc.close(), 1200)
       else pc.close()
     }
     this.patch({ ...init(this.phone), microphone: undefined, camera: undefined, phase: "ended", message })

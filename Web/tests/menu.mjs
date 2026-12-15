@@ -280,8 +280,24 @@ try {
   }
   if (moveToTURN) assert.equal(paths[1], "turn")
   if (forced) assert.deepEqual(paths, handoff ? ["turn", "turn"] : ["turn"])
+  if (process.env.LAG) {
+    // An explicit Close must reach the Mac before either channel is torn down.
+    await page.evaluate(() => {
+      const send = RTCDataChannel.prototype.send
+      RTCDataChannel.prototype.send = function (data) {
+        if (data === "bye") {
+          setTimeout(() => {
+            if (this.readyState === "open") send.call(this, data)
+          }, 350)
+          return
+        }
+        return send.call(this, data)
+      }
+    })
+  }
   await button("Close").click()
   await until(() => ended, "session end")
+  if (process.env.LAG) console.log("PASS delayed Close ended the Mac session")
   await page.goto(scan)
   await page.getByText("Session closed").waitFor()
   console.log("PASS disconnect and replay rejection")
