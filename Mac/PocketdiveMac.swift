@@ -52,6 +52,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   @Published var privateMode = false
   @Published var screenOK = false
   @Published var accessOK = false
+  private var permissionWait: Task<Void, Never>?
   @Published var skydiveOK = false
   @Published var cameraOn = false
   @Published var ended = false
@@ -59,6 +60,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   private var rotate: Task<Void, Never>?
   let preview = PhoneCamera()
   var popoverOpen = false
+  @Published var menuHeight: CGFloat = 650
   var closePopover: (() -> Void)?
   var readyForQR: Bool { screenOK && (viewOnly || (skydiveOK && driver && (!autoListen || accessOK))) }
   var needsRestart: Bool { !driver && MicrophoneSetup.installed }
@@ -126,6 +128,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   }
   func opened() {
     popoverOpen = true
+    cancelPermissionWait()
     refresh()
     if skydiveOK && driver && (accessOK || !autoListen) { viewOnly = false }
     if child == nil {
@@ -142,6 +145,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     if pocket { stop() }
     if screenOnly { viewOnly = true }
     guard readyForQR, child == nil else { return }
+    cancelPermissionWait()
     notice = ""
     ended = false
     pocket = true
@@ -457,15 +461,50 @@ func makeCode(_ invitation: String) -> NSImage? {
       }
     } catch { notice = "Install Pocketdive in Applications to use Open at login." }
   }
-  func permissions(_ access: Bool) {
+  func cancelPermissionWait() {
+    permissionWait?.cancel()
+    permissionWait = nil
+  }
+  // The macOS prompts return before the user has chosen. Only re-open a
+  // dismissed setup panel if the user is still granting access in Settings.
+  func permissions(_ access: Bool, fromSetup: Bool = false) {
+    guard !testMode else { return }
+    cancelPermissionWait()
+    if fromSetup && (access ? AXIsProcessTrusted() : CGPreflightScreenCaptureAccess()) {
+      opened()
+      return
+    }
     if access {
-      _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+      let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+      _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     } else {
       _ = CGRequestScreenCaptureAccess()
     }
     let key = access ? "Accessibility" : "ScreenCapture"
     NSWorkspace.shared.open(
       URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + key)!)
+    guard fromSetup else { return }
+    permissionWait = Task { @MainActor [weak self] in
+      for _ in 0..<120 {
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, let self, child == nil, !privateMode, !installingMic else { return }
+        guard access ? AXIsProcessTrusted() : CGPreflightScreenCaptureAccess() else { continue }
+        if popoverOpen {
+          opened()
+        } else if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.systempreferences" {
+          showSetup?()
+        }
+        return
+      }
+    }
+  }
+  func checkSetup() {
+    guard !testMode, popoverOpen, child == nil, !installingMic, !privateMode, permissionWait == nil else { return }
+    if !skydiveOK {
+      if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").isEmpty { opened() }
+    } else if !screenOK {
+      if CGPreflightScreenCaptureAccess() { opened() }
+    } else if driver && !accessOK && autoListen && AXIsProcessTrusted() { opened() }
   }
   func shortcut(_ voice: Bool) {
     guard AXIsProcessTrusted() else {
@@ -489,6 +528,11 @@ func makeCode(_ invitation: String) -> NSImage? {
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   let model = Model(), pop = NSPopover()
   var item: NSStatusItem!
+  private weak var menuWindow: NSWindow?
+  private var menuAnchor = CGRect.zero
+  private var menuArea = CGRect.zero
+  private var launcher: CGRect?
+  private var fitting = false
   func applicationDidFinishLaunching(_ n: Notification) {
     model.testMode = CommandLine.arguments.contains("--self-test")
     if model.testMode {
@@ -508,6 +552,8 @@ func makeCode(_ invitation: String) -> NSImage? {
           && brand == "Pocketdive" && art?.isValid == true
         print("BlackHole detected:", m.driver)
         self.model.stop()
+        guard m.testSetup() else { print("FAIL: menu setup"); exit(1) }
+        print("PASS: simulated permission change, menu placement and menu mark")
         print(ok ? "PASS: helper, pipe, QR, artwork, microphone package and license" : "FAIL")
         guard ok else { exit(1) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
@@ -560,8 +606,31 @@ func makeCode(_ invitation: String) -> NSImage? {
       toggle()
     }
   }
-  func popoverDidClose(_ notification: Notification) { model.dismissed() }
+  func popoverDidClose(_ notification: Notification) {
+    if let window = menuWindow {
+      NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: window)
+      NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: window)
+    }
+    menuWindow = nil
+    model.dismissed()
+  }
+  func popoverDidShow(_ notification: Notification) {
+    guard let window = pop.contentViewController?.view.window else { return }
+    menuWindow = window
+    for event in [NSWindow.didResizeNotification, NSWindow.didMoveNotification] {
+      NotificationCenter.default.addObserver(self, selector: #selector(fitMenu), name: event, object: window)
+    }
+    fitMenu()
+  }
+  @objc private func fitMenu() {
+    guard !fitting, let window = menuWindow, !menuArea.isEmpty else { return }
+    fitting = true
+    defer { fitting = false }
+    let target = MenuPlacement.frame(size: window.frame.size, anchor: menuAnchor, visible: menuArea, avoid: launcher)
+    if window.frame != target { window.setFrame(target, display: true) }
+  }
   @objc func stopBrowser() {
+    model.cancelPermissionWait()
     if model.browser || model.pocket { model.stop() }
     pop.performClose(nil)
   }
@@ -571,13 +640,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
   }
   func icon() {
-    item.button?.image = NSImage(
-      systemSymbolName: model.voice
-        ? "mic.fill"
-        : model.connected
-          ? "iphone.gen3"
-          : model.running ? "rectangle.connected.to.line.below" : "qrcode.viewfinder",
-      accessibilityDescription: "Pocketdive")
+    let badge = model.voice ? "mic.fill" : model.connected ? "iphone.gen3" : model.running ? "display" : nil
+    item.button?.image = MenuMark.image(status: badge)
     item.button?.toolTip = "Pocketdive · " + model.status
   }
   @objc func toggle() {
@@ -585,11 +649,14 @@ func makeCode(_ invitation: String) -> NSImage? {
       pop.performClose(nil)
       return
     }
+    guard let b = item.button, let window = b.window, let screen = window.screen ?? NSScreen.main else { return }
+    menuAnchor = window.convertToScreen(b.convert(b.bounds, to: nil))
+    menuArea = screen.visibleFrame
+    launcher = MenuPlacement.launcher(on: screen)
+    model.menuHeight = min(650, max(120, menuArea.height - 60))
     model.opened()
-    if let b = item.button {
-      pop.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
-      pop.contentViewController?.view.window?.makeKey()
-    }
+    pop.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+    pop.contentViewController?.view.window?.makeKey()
   }
   func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if !pop.isShown { toggle() }

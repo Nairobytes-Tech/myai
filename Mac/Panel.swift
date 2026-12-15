@@ -11,8 +11,16 @@ struct Panel: View {
   @State private var settings = false
   @State private var advanced = false
   @State private var terms = false
+  @State private var accessHelp = false
 
   var body: some View {
+    ViewThatFits(in: .vertical) {
+      menu.fixedSize(horizontal: false, vertical: true)
+      ScrollView { menu }.frame(height: m.menuHeight)
+    }.frame(width: 358).frame(maxHeight: m.menuHeight).background(ink)
+  }
+
+  private var menu: some View {
     VStack(alignment: .leading, spacing: 0) {
       ZStack(alignment: .leading) {
         Color.blue
@@ -49,6 +57,7 @@ struct Panel: View {
         HStack {
           Button {
             if advanced { advanced = false; return }
+            m.cancelPermissionWait()
             if !settings && m.pocket && !m.connected { m.stop() }
             settings.toggle()
             if !settings { m.opened() }
@@ -61,8 +70,14 @@ struct Panel: View {
       }.padding(19)
     }.frame(width: 358).background(ink).foregroundStyle(.white).preferredColorScheme(.dark)
       .toggleStyle(.switch).controlSize(.small).tint(blue)
-      .onDisappear { pair = false; settings = false; advanced = false; terms = false }
+      .onDisappear { pair = false; settings = false; advanced = false; terms = false; accessHelp = false }
       .onChange(of: m.running) { _, _ in pair = false }
+      .task {
+        while !Task.isCancelled && !m.testMode {
+          do { try await Task.sleep(for: .seconds(1)) } catch { return }
+          if !settings && !m.ended && !m.readyForQR { m.checkSetup() }
+        }
+      }
   }
 
   @ViewBuilder private var setup: some View {
@@ -78,7 +93,7 @@ struct Panel: View {
     } else if !m.screenOK {
       heading("Show your Mac on your phone", "display")
       detail("Allow Screen Recording to see all your displays.")
-      action("Allow screen access", "display") { m.permissions(false) }
+      action("Allow screen access", "display") { m.permissions(false, fromSetup: true) }
     } else if m.needsRestart {
       heading("Restart to enable voice", "arrow.clockwise")
       detail("Your microphone is installed. Restart your Mac when you’re ready.")
@@ -86,8 +101,16 @@ struct Panel: View {
       microphoneConsent
     } else if !m.accessOK && m.autoListen {
       heading("Talk to Skydive", "waveform")
-      detail("Accessibility lets Pocketdive unmute and mute Skydive. It grants broad access to your Mac.")
-      action("Allow Accessibility", "accessibility") { m.permissions(true) }
+      detail("Accessibility lets Pocketdive control Skydive’s mic. It grants broad access to your Mac.")
+      action("Allow Accessibility", "accessibility") { m.permissions(true, fromSetup: true) }
+      Button(accessHelp ? "Hide help" : "Already allowed?") { accessHelp.toggle() }
+        .buttonStyle(.plain).foregroundStyle(blue)
+      if accessHelp {
+        detail("In Accessibility, remove Pocketdive with −. Click + and add this copy again, then turn it on.")
+        Button("Show this copy in Finder") {
+          NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        }
+      }
     } else {
       action("Show pairing code", "qrcode") { m.opened() }
     }
