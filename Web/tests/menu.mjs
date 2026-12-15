@@ -110,12 +110,29 @@ try {
     }
   })
   await page.goto(scan)
-  await page.waitForFunction(() => document.querySelector(".screenVideo img")?.naturalWidth === 800)
+  // The synthetic desktops have identical dimensions and different white
+  // markers. Check the received pixels so a frozen first display cannot pass.
+  const seeDisplay = (second) =>
+    page.waitForFunction((second) => {
+      const image = document.querySelector(".screenVideo img")
+      if (!image?.complete || image.naturalWidth !== 800) return false
+      const canvas = document.createElement("canvas")
+      canvas.width = 2
+      canvas.height = 1
+      const ctx = canvas.getContext("2d")
+      ctx.drawImage(image, 285, 255, 1, 1, 0, 0, 1, 1)
+      ctx.drawImage(image, 525, 255, 1, 1, 1, 0, 1, 1)
+      const pixels = ctx.getImageData(0, 0, 2, 1).data
+      return second ? pixels[4] > 210 && pixels[0] < 60 : pixels[0] > 210 && pixels[4] < 60
+    }, second)
+  await seeDisplay(false)
   assert(joined && !audio && !photos)
   assert.equal(await page.evaluate(() => location.hash), "")
   console.log("PASS scan to screen without a Mac browser or second prompt", useWebkit ? "WebKit" : "Chromium")
   await button("Screen 2").click()
-  await page.waitForFunction(() => document.querySelector(".screenVideo img")?.naturalWidth === 800)
+  await seeDisplay(true)
+  await button("Screen 1").click()
+  await seeDisplay(false)
   await page.locator(".viewport").tap()
   await button("Zoom in").click()
   await button("Reset zoom").click()

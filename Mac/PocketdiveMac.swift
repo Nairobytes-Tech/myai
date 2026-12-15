@@ -185,7 +185,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
     driver = Inputs.cable != nil
     guard driver || testMode else {
-      showMessage("Voice needs BlackHole 2ch", "Use Controls in the Pocketdive menu to install the driver when you’re ready. Your screens and phone camera work without it.")
+      showMessage("Finish voice setup", "Open Pocketdive in the menu bar and choose Finish voice setup. You can still share your screens and phone camera.")
       return
     }
     notice = ""
@@ -210,7 +210,7 @@ func makeCode(_ invitation: String) -> NSImage? {
       let alert = NSAlert()
       alert.messageText = "Connect phone voice to this Mac?"
       alert.informativeText = "Check that Pocketdive shows " + code.prefix(3) + " " + code.suffix(3) +
-        ". When you unmute the phone, Pocketdive can switch your Mac input to BlackHole and start Skydive using your menu settings. Other apps using that input may hear you. Mute to stop."
+        ". When you unmute the phone, Pocketdive can use your phone as the Mac microphone and start Skydive. Other apps using that input may hear you. Mute to stop."
       alert.addButton(withTitle: "Cancel")
       alert.addButton(withTitle: "Allow this session")
       prompt = alert
@@ -227,7 +227,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     if testMode { return }
     if !voice { listening.finish() }
     if voice && automatic {
-      if !Inputs.activate() { notice = "Couldn’t select BlackHole. Check Sound → Input." }
+      if !Inputs.activate() { notice = "Couldn’t switch to the phone microphone. Check voice setup and try again." }
     } else {
       Inputs.restore()
     }
@@ -361,7 +361,7 @@ func makeCode(_ invitation: String) -> NSImage? {
       running = true
       updateIcon?()
       if !testMode && !CGPreflightScreenCaptureAccess() {
-        notice = "Allow Screen Recording in Controls to share the Mac’s display."
+        notice = "Allow Screen Recording in Settings to share the Mac’s display."
       }
     case "session":
       if value == "-" {
@@ -429,7 +429,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   }
   func shortcut(_ voice: Bool) {
     guard AXIsProcessTrusted() else {
-      notice = "Allow Accessibility in Controls to send shortcuts."
+      notice = "Allow Accessibility in Settings to send shortcuts."
       return
     }
     if voice {
