@@ -39,37 +39,6 @@ void *grab(int *size) {
   *size=(int)data.length;void *p=malloc(*size);if(p)memcpy(p,data.bytes,*size);return p;
  }
 }
-static void key(int code,int flags,NSString *s){
- for(int down=1;down>=0;down--){
-  CGEventRef e=CGEventCreateKeyboardEvent(NULL,code,down);
-  CGEventSetFlags(e,flags);
-  if(s){UniChar chars[4];[s getCharacters:chars];CGEventKeyboardSetUnicodeString(e,s.length,chars);}
-  CGEventPost(kCGHIDEventTap,e);CFRelease(e);
- }
-}
-int control(char *action,double x,double y,char *txt){
- @autoreleasepool {
-  if(!AXIsProcessTrustedWithOptions((CFDictionaryRef)@{(id)kAXTrustedCheckOptionPrompt:@YES})) return 0;
-  NSString *op=[NSString stringWithUTF8String:action];
-  if([op isEqual:@"move"] || [op isEqual:@"click"]){
-   CGRect r=CGDisplayBounds(CGMainDisplayID());
-   CGPoint pt=CGPointMake(x*(r.size.width-1),y*(r.size.height-1));
-   CGEventType ev[]={kCGEventMouseMoved,kCGEventLeftMouseDown,kCGEventLeftMouseUp};
-   for(int i=0;i<([op isEqual:@"click"]?3:1);i++){
-    CGEventRef e=CGEventCreateMouseEvent(NULL,ev[i],pt,kCGMouseButtonLeft);
-    if(i)CGEventSetIntegerValueField(e,kCGMouseEventClickState,1);
-    CGEventPost(kCGHIDEventTap,e);CFRelease(e);
-   }
-  }else if([op isEqual:@"type"]){
-   NSString *s=[NSString stringWithUTF8String:txt];
-   for(NSUInteger i=0;i<s.length;){NSUInteger n=CFStringIsSurrogateHighCharacter([s characterAtIndex:i])?2:1;key(0,0,[s substringWithRange:NSMakeRange(i,n)]);i+=n;}
-  }else if([op isEqual:@"open"])key(49,kCGEventFlagMaskControl,nil);
-  else if([op isEqual:@"voice"])key(2,kCGEventFlagMaskCommand,nil);
-  else if([op isEqual:@"enter"])key(36,0,nil);
-  else if([op isEqual:@"back"])key(51,0,nil);
-  return 1;
- }
-}
 // Route only to BlackHole 2ch. Never intentionally use the default speakers.
 static AudioQueueRef queue;
 static atomic_int pending;

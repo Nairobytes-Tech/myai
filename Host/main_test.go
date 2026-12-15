@@ -58,8 +58,9 @@ func TestSession(t *testing.T) {
 		t.Fatal(e)
 	}
 	r, _, _, _ := img.At(163, 104).RGBA()
-	if r < 50000 {
-		t.Fatal("pointer did not move")
+	center, _, _, _ := img.At(403, 254).RGBA()
+	if r > 50000 || center < 50000 {
+		t.Fatal("a legacy input moved the demo pointer")
 	}
 	c.WriteJSON(Event{Op: "click", X: 2})
 	if _, _, e = c.ReadMessage(); e == nil {
