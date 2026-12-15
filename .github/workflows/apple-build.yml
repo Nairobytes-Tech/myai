@@ -1,6 +1,8 @@
 name: Pocketdive Apple build
 
 on:
+  pull_request:
+    branches: [main]
   push:
     paths:
       - '*.swift'
@@ -8,8 +10,11 @@ on:
       - 'Assets.xcassets/**'
       - 'Pocketdive.xcodeproj/**'
       - 'Mac/*.swift'
+      - 'Host/**'
+      - 'Web/**'
+      - 'scripts/notices.py'
+      - 'ThirdParty.txt'
       - 'Mac/Info.plist'
-      - 'Web/public/sky.webp'
       - '.github/workflows/apple-build.yml'
 
 permissions:
@@ -22,7 +27,7 @@ concurrency:
 jobs:
   compile:
     runs-on: macos-15
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -37,3 +42,16 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/iphone" \
             CODE_SIGNING_ALLOWED=NO build
           test -f "$RUNNER_TEMP/iphone/Build/Products/Debug-iphoneos/Pocketdive.app/sky.webp"
+
+      - name: Test host without device permissions
+        working-directory: Host
+        run: |
+          go mod download
+          go mod verify
+          go test -race ./...
+          go vet ./...
+      - name: Check browser production build and notices
+        run: |
+          (cd Web && npm ci --ignore-scripts && npm run build)
+          python3 scripts/notices.py
+          git diff --exit-code -- ThirdParty.txt Web/public/third-party.txt
