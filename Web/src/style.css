@@ -288,10 +288,9 @@ h1 {
   color: #566985;
   font-weight: 550;
 }
-.qrtools i {
-  width: 1px;
-  height: 14px;
-  background: #d3deec;
+.qrtools span {
+  font-size: 13px;
+  color: #566985;
 }
 .qrtools button:hover,
 .minor:hover,
@@ -478,6 +477,20 @@ small {
   font-size: inherit;
   display: inline;
   color: var(--blue);
+}
+.match input.digits {
+  width: 100%;
+  border: 1px solid #bdd4f6;
+}
+.match input.digits:focus-visible {
+  outline: 3px solid var(--blue);
+}
+.match input.digits::placeholder {
+  color: #8ca7c8;
+}
+.match button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .digits {
   font-size: 40px;

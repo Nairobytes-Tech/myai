@@ -10,7 +10,13 @@ enum MicrophoneSetup {
 
   private static let packageHash = "57b540f27a3e29c37e310e01bee0fdfab76733087e47f997ef9dccf851400dcf"
   private static let licenseHash = "d5134ba41d942612bdf5ab79b32b3ddc2458f55e16437390bd81be8f2e0811e0"
-  private static let package = Bundle.main.url(forResource: "BlackHole2ch", withExtension: "pkg")
+  private static let upstream = URL(string: "https://existential.audio/downloads/BlackHole2ch-0.7.1.pkg")!
+  private final class DirectOnly: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+      newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+      completionHandler(nil)
+    }
+  }
   private static func verified(_ url: URL?, hash: String) -> Data? {
     guard let url, let data = try? Data(contentsOf: url),
       SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == hash
@@ -24,7 +30,28 @@ enum MicrophoneSetup {
     return String(data: data, encoding: .utf8)
   }()
   static var validBundle: Bool {
-    license != nil && verified(package, hash: packageHash) != nil
+    license != nil && Bundle.main.url(forResource: "BlackHole2ch", withExtension: "pkg") == nil
+  }
+
+  // Fetch directly from the publisher only after local consent. The app
+  // distributes the license and a digest, never the vendor installer.
+  static func downloadPackage() async throws -> URL {
+    let config = URLSessionConfiguration.ephemeral
+    config.httpCookieStorage = nil
+    config.urlCredentialStorage = nil
+    config.urlCache = nil
+    config.timeoutIntervalForResource = 35
+    let client = URLSession(configuration: config, delegate: DirectOnly(), delegateQueue: nil)
+    defer { client.invalidateAndCancel() }
+    let (file, response) = try await client.download(from: upstream)
+    guard response.url == upstream, (response as? HTTPURLResponse)?.statusCode == 200,
+      (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) == 103021,
+      verified(file, hash: packageHash) != nil
+    else {
+      try? FileManager.default.removeItem(at: file)
+      throw URLError(.cannotDecodeContentData)
+    }
+    return file
   }
 
   // Use a private staging directory and verify the *staged* bytes again before
@@ -62,7 +89,8 @@ enum MicrophoneSetup {
   }()
 
   static func install() async -> Result {
-    guard !installed, validBundle, let package else { return .failed }
+    guard !installed, validBundle, let package = try? await downloadPackage() else { return .failed }
+    defer { try? FileManager.default.removeItem(at: package) }
     return await withCheckedContinuation { done in
       let process = Process()
       let output = Pipe()

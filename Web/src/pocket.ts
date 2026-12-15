@@ -25,6 +25,7 @@ export class Pocket {
   private source?: HTMLVideoElement
   private closed = false
   constructor(
+    private verify: (code: string) => void,
     private welcome: (count: number, voice: boolean, resume?: string, rejoin?: boolean) => void,
     private warn: (text: string) => void,
     private end: () => void,
@@ -50,6 +51,15 @@ export class Pocket {
         if (data === "ended" || data === "audio-error") return this.end()
         try {
           const msg = JSON.parse(data)
+          if (
+            !this.live &&
+            msg.type === "verify" &&
+            typeof msg.code === "string" &&
+            /^[0-9]{6}$/.test(msg.code)
+          ) {
+            this.verify(msg.code)
+            return
+          }
           if (this.live && this.sync && msg.type === "skydive") {
             if (msg.state === "listening" && this.mic && !this.pendingStop) {
               clearTimeout(this.statusTimer)

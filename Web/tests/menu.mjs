@@ -33,6 +33,7 @@ const args = [
 const host = spawn(process.env.POCKETDIVE_TEST_HOST || "../.build/pocketdive-host", args)
 let invite = "",
   joined = false,
+  checks = 0,
   audio = false,
   peak = 0,
   photos = 0,
@@ -49,6 +50,7 @@ events.on("line", (line) => {
     paths.push(line.slice(5))
     console.log("Selected", line)
   }
+  if (line === "verify phone") checks++
   if (line === "session pocket") {
     joined = true
     host.stdin.write("visible\n")
@@ -81,8 +83,8 @@ events.on("line", (line) => {
 })
 host.stdin.on("error", () => {})
 host.on("error", () => console.error("Build the demo host first"))
-const until = async (fn, label) => {
-  for (let i = 0; i < 220; i++) {
+const until = async (fn, label, ms = 15400) => {
+  for (let i = 0; i * 70 < ms; i++) {
     if (fn()) return
     await wait(70)
   }
@@ -147,7 +149,21 @@ try {
           this.addEventListener("icecandidate", (e) =>
             console.log("transport candidate", e.candidate?.type || "complete"),
           )
-          this.addEventListener("datachannel", (e) => console.log("transport datachannel", e.channel.label))
+          this.addEventListener("datachannel", (e) => {
+            console.log("transport datachannel", e.channel.label)
+            if (e.channel.label !== "pocketdive") return
+            e.channel.addEventListener("message", ({ data }) => {
+              if (typeof data !== "string" || !data.startsWith("{")) return
+              const msg = JSON.parse(data)
+              if (msg.type === "welcome" && msg.resume) {
+                // Compare only fingerprints, never print a secret. A different IV
+                // alone does not prove that the host rotated the actual grant.
+                window.grantDigest = crypto.subtle
+                  .digest("SHA-256", new TextEncoder().encode(msg.resume))
+                  .then((bytes) => Array.from(new Uint8Array(bytes)).join(","))
+              }
+            })
+          })
         }
       }
     },
@@ -169,6 +185,30 @@ try {
     })
   }
   await page.goto(scan)
+  if (!process.env.LEGACY) {
+    await page.locator(".digits").waitFor()
+    await until(() => checks === 1, "local approval requested")
+    const code = (await page.locator(".digits").innerText()).replace(/\s/g, "")
+    assert(/^\d{6}$/.test(code))
+    assert(!joined && !audio && !photos && !peak)
+    assert(!(await page.locator(".screenVideo").count()))
+    assert(await page.evaluate(() => !location.hash && !sessionStorage.getItem("pocketdive.rejoin.v2")))
+    if (process.env.REJECT) {
+      if (process.env.REJECT === "cancel") await button("Cancel").click()
+      else if (process.env.REJECT === "mac") host.stdin.end()
+      else if (process.env.REJECT !== "expire")
+        host.stdin.write("allow " + ((+code + 1) % 1000000).toString().padStart(6, "0") + "\n")
+      await until(() => host.exitCode !== null || host.signalCode !== null, "host refused pairing", 70000)
+      assert(!joined && !audio && !photos && !peak && checks === 1)
+      assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v2") === null))
+      console.log("PASS unapproved connection refused without media or rejoin access")
+      process.exitCode = 0
+      await browser.close()
+      process.exit(0)
+    }
+    host.stdin.write("allow " + code + "\n")
+    console.log("PASS phone code required before media and rejoin access")
+  }
   // The synthetic desktops have identical dimensions and different white
   // markers. Check the received pixels so a frozen first display cannot pass.
   const seeDisplay = (second) =>
@@ -193,7 +233,7 @@ try {
     console.log("PASS paired after three temporary missing-room responses with one QR")
   }
   assert.equal(await page.evaluate(() => location.hash), "")
-  console.log("PASS scan to screen without a Mac browser or second prompt", useWebkit ? "WebKit" : "Chromium")
+  console.log("PASS scan to screen after local approval", useWebkit ? "WebKit" : "Chromium")
   await button("Screen 2").click()
   await seeDisplay(true)
   await button("Screen 1").click()
@@ -378,16 +418,34 @@ try {
     }
     const remember = () =>
       page.evaluate(async () => {
-        const raw = sessionStorage.getItem("pocketdive.rejoin.v1")
+        const raw = sessionStorage.getItem("pocketdive.rejoin.v2")
         if (!raw || location.hash || localStorage.length) return ""
-        return Array.from(
-          new Uint8Array(
-            await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.parse(raw).key)),
-          ),
-        ).join(",")
+        return (await window.grantDigest) || ""
       })
+    await page.waitForFunction(() => sessionStorage.getItem("pocketdive.rejoin.v2"))
     const key = await remember()
     assert(key)
+    if (process.env.ISOLATION) {
+      const sealed = await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v2"))
+      assert(!sealed.includes("{") && !sealed.includes('"key"'))
+      const stranger = await browser.newPage({
+        viewport: { width: 393, height: 852 },
+        hasTouch: true,
+        isMobile: true,
+        userAgent: "iPhone",
+      })
+      let attempts = 0
+      stranger.on("request", (r) => {
+        if (new URL(r.url()).pathname === "/api/pair") attempts++
+      })
+      await stranger.addInitScript((value) => sessionStorage.setItem("pocketdive.rejoin.v2", value), sealed)
+      await stranger.goto(new URL(scan).origin)
+      await stranger.getByText("Start on your Mac").waitFor()
+      assert.equal(attempts, 0)
+      assert(await stranger.evaluate(() => !sessionStorage.getItem("pocketdive.rejoin.v2")))
+      await stranger.close()
+      console.log("PASS a copy of the tab data in another browser profile cannot start a reconnect")
+    }
     if (!silent) {
       await button("Unmute").click()
       await until(() => audio, "mic active before hiding")
@@ -438,12 +496,27 @@ try {
     await page.getByText("Reconnecting…", { exact: true }).waitFor()
     await until(() => recovering, "waiting for phone")
     if (process.env.END_OFFLINE === "mac") {
+      if (process.env.LATE_CLOSE) {
+        // The phone has already requested a fresh room when the Mac ends.
+        const waking = page.waitForRequest(
+          (r) =>
+            new URL(r.url()).pathname === "/api/pair" &&
+            r.method() === "POST" &&
+            r.postDataJSON()?.slot === "wake",
+        )
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", { get: () => false, configurable: true })
+          document.dispatchEvent(new Event("visibilitychange"))
+        })
+        await waking
+      }
       host.stdin.end()
       await until(() => ended, "Mac ended")
-      await page.evaluate(() => {
-        Object.defineProperty(document, "hidden", { get: () => false, configurable: true })
-        document.dispatchEvent(new Event("visibilitychange"))
-      })
+      if (!process.env.LATE_CLOSE)
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", { get: () => false, configurable: true })
+          document.dispatchEvent(new Event("visibilitychange"))
+        })
       await page.getByText("Session closed").waitFor()
     } else await button("Close").click()
     await until(() => ended, "revocation while disconnected")
@@ -466,7 +539,8 @@ try {
   }
   if (!process.env.END_OFFLINE) await button("Close").click()
   await until(() => ended, "session end")
-  assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
+  if (!process.env.LEGACY) assert.equal(checks, 1)
+  assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v2") === null))
   if (process.env.LAG) console.log("PASS delayed Close ended the Mac session")
   await page.goto(scan)
   await page.getByText("Session closed").waitFor()

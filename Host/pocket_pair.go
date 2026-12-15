@@ -38,6 +38,7 @@ type pocketReply struct {
 
 var errTurnWait = errors.New("TURN request throttled")
 var pairingFailed = errors.New("phone pairing unavailable")
+var signalUnavailable = errors.New("pairing service temporarily unavailable")
 
 func newPocketRoom(local bool) (*pocketRoom, string) {
 	origin := webOrigin
@@ -77,10 +78,16 @@ func (r *pocketRoom) api(ctx context.Context, action, slot, box string) (pocketR
 	}
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return result, err
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		return result, signalUnavailable
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		if resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode >= 500 {
+			return result, signalUnavailable
+		}
 		if resp.StatusCode == http.StatusTooManyRequests && action == "turn" {
 			return result, errTurnWait
 		}
@@ -99,7 +106,7 @@ func (r *pocketRoom) read(ctx context.Context, slot string, to any) error {
 		result, err := r.api(ctx, "read", slot, "")
 		if err != nil {
 			retries++
-			if retries > 2 {
+			if !errors.Is(err, signalUnavailable) || retries > 5 {
 				return pairingFailed
 			}
 		} else {
@@ -145,8 +152,20 @@ func (r *pocketRoom) offer(ctx context.Context, nonce string, desc *webrtc.Sessi
 	if err != nil {
 		return err
 	}
-	_, err = r.api(ctx, "send", "offer", ciphertext)
-	return err
+	// A freshly created room can be briefly missing on a different cache
+	// instance. Repeat only this identical, idempotent encrypted write.
+	// Never extend the handshake, replace the room or retry a denied write.
+	for attempt := 0; ; attempt++ {
+		_, err = r.api(ctx, "send", "offer", ciphertext)
+		if !errors.Is(err, signalUnavailable) || attempt >= 3 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 450 * time.Millisecond):
+		}
+	}
 }
 
 // macOS can advertise several global IPv6 addresses on the same interface.

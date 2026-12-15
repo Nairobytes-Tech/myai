@@ -1,13 +1,13 @@
-# Pocketdive 0.4.4 · Developer handoff
+# Pocketdive 0.5.0 · Developer handoff
 
 Start with the [Mac menu](README.md). The phone browser handles viewing, the camera and the microphone on iPhone. The menu app owns the WebRTC session, display list, floating camera and voice routing. The native iPhone viewer is optional. [Connection paths](ARCHITECTURE.md) explains the differences.
 
 ## 1. Get a working tree
 
-Accept the private GitHub invitation and copy the current clone URL from **Code** on GitHub. Clone it into a folder called pocketdive, then branch from main.
+Clone your fork or the upstream repository, then branch from main.
 
 ```sh
-git clone "$REPOSITORY_URL" pocketdive
+git clone https://github.com/akhchandan/Pocketdive.git pocketdive
 cd pocketdive
 git switch -c feature/my-change
 ```
@@ -18,7 +18,7 @@ The app IDs, Keychain services, signing identifiers and defaults now use Pocketd
 
 ## 2. Build without sharing the Mac
 
-Use Apple silicon, macOS 14 or newer, the macOS Command Line Tools and Go 1.25 or newer. Only native iOS development needs full Xcode. See the [web guide](Web/README.md) for the browser client and menu integration tests. The phone deployment target is iOS 18. For the simulator install an iPhone runtime in Xcode.
+Use Apple silicon, macOS 14 or newer, the macOS Command Line Tools and Go 1.26.12 or newer. Only native iOS development needs full Xcode. See the [web guide](Web/README.md) for the browser client and menu integration tests. The phone deployment target is iOS 18. For the simulator install an iPhone runtime in Xcode.
 
 ```sh
 xcrun --sdk macosx --show-sdk-path
@@ -26,9 +26,9 @@ go version
 bash setup-mac.sh
 ```
 
-The script verifies Go modules, tests and vets the host and builds **Pocketdive.app** and **Pocketdive-Mac.zip** in `dist/release.*/`. It verifies the extracted app signature and compares the bundled microphone package and original terms with the upstream files. Look for **PASS**. The self-test checks the simulated QR permission gate, menu sizing, icon, license, package, native pairing and the browser voice bridge on loopback ports 49721 and 49877. It leaves the Mac’s software, permissions, audio routing and login settings alone. A driver detection result of false is expected on a fresh Mac.
+The script verifies Go modules, tests and vets the host and builds **Pocketdive.app** and **Pocketdive-Mac.zip** in `dist/release.*/`. It verifies the extracted app signature and checks that the original microphone terms are present and no installer is packaged. Look for **PASS**. The self-test checks the simulated QR permission gate, menu sizing, icon, license, native pairing and the browser voice bridge on loopback ports 49721 and 49877. It leaves the Mac’s software, permissions, audio routing and login settings alone. A driver detection result of false is expected on a fresh Mac.
 
-The build fetches [BlackHole 2ch 0.7.1](https://existential.audio/downloads/BlackHole2ch-0.7.1.pkg) over HTTPS and verifies the pinned SHA-256 and upstream Apple installer signature. For offline builds set `BLACKHOLE_PKG` to the absolute path of that original package. If upstream changes, verify its signature and review the terms before updating the package and license pins. Keep the binary out of Git. Review redistribution terms before public distribution.
+The build fetches [BlackHole 2ch 0.7.1](https://existential.audio/downloads/BlackHole2ch-0.7.1.pkg) over HTTPS and verifies the pinned SHA-256 and upstream Apple installer signature. For offline builds set `BLACKHOLE_PKG` to the absolute path of that original package. If upstream changes, verify its signature and review the terms before updating the package and license pins. Keep the binary out of Git. The user’s Mac independently downloads the pinned original only if voice setup is requested. Check the [release checklist](RELEASING.md) before distributing anything.
 
 The default development signature is ad hoc. An updated binary can lose access even if an older copy appears enabled in System Settings. Use a consistent Apple signing identity across builds with `POCKETDIVE_SIGNER="Apple Development: …" bash setup-mac.sh` and the exact identity from `security find-identity -v -p codesigning`. See [Apple’s explanation of code identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/). For a public release the app still needs Developer ID signing and notarization. Do not disable Gatekeeper. If a synced folder adds Finder metadata to a loose copy, extract the ZIP directly into Applications.
 
@@ -37,9 +37,9 @@ The default development signature is ad hoc. An updated binary can lose access e
 ## 3. Run the Mac menu app
 
 1. Quit older copies, move Pocketdive.app to Applications and open it. Click the parachute if needed. **Open ChatGPT** points to Skydive when it isn’t running. Start with Skydive muted, a physical microphone as Mac input and your usual speakers as output.
-2. Allow **Screen Recording**. Reopen Pocketdive if macOS asks. On a Mac missing the virtual microphone, **View license** expands the original text. **Agree & Install** requests administrator approval for just that signed component. Save work before restarting. **Continue without voice** keeps viewing and the camera available.
+2. Allow **Screen Recording**. Reopen Pocketdive if macOS asks. On a Mac missing the virtual microphone, **View license** expands the original text. **Agree & Install** downloads the signed driver directly from the publisher and requests administrator approval for just that signed component. Save work before restarting. **Continue without voice** keeps viewing and the camera available.
 3. Allow **Accessibility** to sync Skydive’s microphone. This grants broad access. If the menu stalls on either grant, verify the corresponding Privacy & Security pane. For a stale beta entry, remove only Pocketdive from that pane with **−**, use **+** to select the current copy in Applications and turn it on. The two switches under **Settings → Advanced** default to on. One changes the Mac input while unmuted, the other syncs Skydive’s mic using English button labels and may press Control–Space to reveal Skydive. Leave **Open at login** off during development.
-4. With setup complete, click the menu icon, scan the code with the iPhone camera and tap the link. There is no desktop web step. Verify that the menu closes before capture, the main display appears and every connected display can be viewed. Verify a switch both ways. Test pinch, pan and double-tap without moving the Mac pointer.
+4. With setup complete, click the menu icon, scan the code with the iPhone camera and tap the link. Enter the phone’s six digits in the Mac menu and click **Connect my phone**. First test a wrong answer and dismissing the menu. Both must require a new scan. Verify that the menu closes before capture, the main display appears and every connected display can be viewed. Verify a switch both ways. Test pinch, pan and double-tap without moving the Mac pointer.
 5. Check **Camera**, flip, hide, **Unmute**, **Mute** and **Close**. Check the Mac input, wait for Skydive to show Listening, then speak. The phone meter measures local sound and can move several seconds before Skydive opens the input. Tap **Stop listening** while speaking, then repeat while muted. Confirm that the microphone stays off and the camera and display stay connected. Test a stop during startup. Verify input restoration after confirmed mute, disconnect, screen lock and sleep. Check Skydive manually if its button cannot be found.
 6. For the alternate desktop website or native iPhone client, end the current connection and use **Settings → Advanced**. Only one helper can run at a time. The [web guide](Web/README.md) explains browser approval. The native viewer uses **Use the private iPhone app** and its Sharing switch.
 

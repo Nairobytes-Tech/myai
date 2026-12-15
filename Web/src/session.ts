@@ -1,6 +1,7 @@
 import { Pocket, type ListeningState } from "./pocket"
 import { Invite, isSecret, newSecret, Recovery } from "./pair"
-import { Reconnect, save, type Grant } from "./reconnect"
+import { Reconnect } from "./reconnect"
+import { forget, save, type Grant } from "./grant"
 import { VoiceBridge, type VoiceStatus } from "./voice"
 
 type Phase = "starting" | "waiting" | "reconnecting" | "connecting" | "check" | "live" | "ended"
@@ -10,7 +11,6 @@ export type State = {
   phone: boolean
   code: string
   qr: string
-  url: string
   expires: number
   message: string
   alert: string
@@ -28,7 +28,6 @@ const init = (phone: boolean): State => ({
   phone,
   code: "",
   qr: "",
-  url: "",
   expires: 0,
   message: "",
   alert: "",
@@ -55,6 +54,7 @@ export class Session {
   private retry?: Reconnect
   private attempting = false
   private saved = false
+  private saveVersion = 0
   private epoch = 0
   private sharing: RTCRtpTransceiver[] = []
   display = ""
@@ -90,8 +90,12 @@ export class Session {
   }
   selectDisplay(label: string) {
     this.display = label
-    if (this.phone && this.recovery)
-      this.saved = save({ key: this.recovery.secret, menu: !!this.pocket, display: label })
+    if (this.phone && this.recovery && !this.closed) {
+      const version = ++this.saveVersion
+      void save({ key: this.recovery.secret, menu: !!this.pocket, display: label }).then((saved) => {
+        if (!this.closed && version === this.saveVersion) this.saved = saved
+      })
+    }
   }
   private grant(key: unknown) {
     if (!isSecret(key)) return
@@ -101,6 +105,12 @@ export class Session {
   }
   private receiver() {
     return new Pocket(
+      (code) => {
+        if (this.closed || this.state.phase !== "connecting") return
+        clearTimeout(this.wait)
+        this.wait = window.setTimeout(() => this.end("Pairing expired. Scan a new code on your Mac."), 61000)
+        this.patch({ code, phase: "check" })
+      },
       (count, voice, resume, rejoin) => {
         if (this.closed) return
         clearTimeout(this.wait)
@@ -108,6 +118,7 @@ export class Session {
         if (rejoin) this.grant(resume)
         else this.legacyKey = isSecret(resume) ? resume : ""
         this.patch({
+          code: "",
           route: voice ? "Voice ready" : "",
           screen: Array.from({ length: count }, (_, i) => ({ mid: String(i), label: "Screen " + (i + 1) })),
         })
@@ -270,7 +281,7 @@ export class Session {
     this.previous?.close()
     this.recovery = this.previous = undefined
     this.legacyKey = ""
-    if (this.phone) save()
+    if (this.phone) forget()
     this.pocket?.close()
     this.send({ type: "bye" })
     this.bridge?.close()
@@ -303,7 +314,7 @@ export class Session {
   }
   private connecting = () => {
     if (this.closed || this.state.phase === "reconnecting") return
-    this.patch({ phase: "connecting", qr: "", url: "" })
+    this.patch({ phase: "connecting", qr: "" })
     this.wait = window.setTimeout(
       () => this.end("Couldn’t reach the other device. Check your connection and scan a fresh code."),
       35000,
@@ -373,9 +384,9 @@ export class Session {
         this.bind(pc.createDataChannel("pocketdive"))
         if (recovering) await invite.create(secret!)
         else {
-          const { qr, url } = await invite.open()
+          const { qr } = await invite.open()
           if (!current()) return
-          this.patch({ qr, url, expires: invite.expires, phase: "waiting" })
+          this.patch({ qr, expires: invite.expires, phase: "waiting" })
         }
         code = await invite.host(pc, () => {
           if (current()) this.connecting()
@@ -410,6 +421,7 @@ export class Session {
     if (this.state.phase !== "connecting" || !this.state.code) return
     clearTimeout(this.wait)
     this.invite.dispose()
+    this.wait = window.setTimeout(() => this.end("Pairing expired. Scan a new code on your Mac."), 60000)
     this.patch({ phase: "check" })
   }
   private bind(c: RTCDataChannel) {
@@ -482,8 +494,12 @@ export class Session {
     this.live()
     this.send({ type: "approved", resume: this.recovery!.secret })
   }
-  approve = () => {
+  approve = (digits: string) => {
     if (this.phone || this.state.phase !== "check") return
+    if (!/^[0-9]{6}$/.test(digits) || digits !== this.state.code) {
+      this.end("That code didn’t match. Scan a new code to try again.")
+      return
+    }
     this.allow()
   }
   private async receive(raw: string) {

@@ -72,13 +72,16 @@ func (r *pocketRecovery) wait(ctx context.Context) (*pocketRoom, error) {
 // Best effort if a sleeping phone cannot receive "ended". The parent pipe
 // always revokes the actual grant locally, whether or not the signal arrives.
 func (r *pocketRecovery) end() {
-	ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	for _, m := range []*pocketRoom{r.room, r.previous} {
 		if m == nil {
 			continue
 		}
 		box, _ := m.seal("close", "end")
-		_, _ = m.api(ctx, "resume", "close", box)
+		_, err := m.api(ctx, "resume", "close", box)
+		if errors.Is(err, signalUnavailable) && ctx.Err() == nil {
+			_, _ = m.api(ctx, "resume", "close", box)
+		}
 	}
 }

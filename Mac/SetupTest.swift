@@ -18,6 +18,21 @@ import SwiftUI
     guard sample.readyForQR == !sample.autoListen else { return false }
     sample.accessOK = true
     guard sample.readyForQR, MenuMark.image().isTemplate, MenuMark.image().isValid else { return false }
+    sample.pocket = true
+    sample.popoverOpen = true
+    sample.event("session pocket")
+    guard !sample.connected, !sample.pocket else { return false }
+    sample.pocket = true
+    sample.event("verify phone")
+    guard sample.verifyingPhone, !sample.canApprove else { return false }
+    for invalid in ["1", "00000", "a12345", "1234567", "１２３４５６"] {
+      sample.phoneDigits = invalid
+      guard !sample.canApprove else { return false }
+    }
+    sample.phoneDigits = "001234"
+    guard sample.canApprove else { return false }
+    sample.dismissed()
+    guard !sample.canApprove, !sample.verifyingPhone, sample.phoneDigits.isEmpty else { return false }
     let rects = [CGRect(x: 0, y: 0, width: 1512, height: 949),
                  CGRect(x: -1024, y: 40, width: 1024, height: 540),
                  CGRect(x: 80, y: -900, width: 1280, height: 800)]

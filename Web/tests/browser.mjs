@@ -237,14 +237,21 @@ try {
   assert(await release, "Desktop host must delete the pairing room after connecting")
   console.log("PASS desktop host removed the pairing room")
   const code = await phone.locator(".digits").innerText()
-  assert(code === (await mac.locator(".digits").innerText()), "Mismatch")
+  const digits = code.replace(/\s/g, "")
+  assert(/^\d{6}$/.test(digits) && (await mac.locator(".digits").inputValue()) === "")
+  assert(await button(mac, "Connect my phone").isDisabled())
   assert.equal(await phone.evaluate(() => location.hash), "")
   for (const p of [mac, phone]) {
     assert(await p.evaluate(() => window.pctest.getSenders().every((s) => s.track === null)))
   }
-  console.log("Six digits match. No media before approval.")
-  if (deny) {
-    await button(mac, "Decline").click()
+  console.log("PASS code required and no media before approval")
+  if (deny || process.env.WRONG) {
+    if (process.env.WRONG) {
+      const wrong = String((Number(digits) + 1) % 1000000).padStart(6, "0")
+      await mac.locator(".digits").fill(wrong)
+      await button(mac, "Connect my phone").click()
+      await mac.getByText(/didn’t match/).waitFor()
+    } else await button(mac, "Decline").click()
     await phone.getByText("Session closed").waitFor()
     const replay = await browser.newPage()
     await replay.goto(invite)
@@ -252,7 +259,8 @@ try {
     await replay.close()
     console.log("PASS decline and replay rejection")
   } else {
-    await button(mac, "Approve connection").click()
+    await mac.locator(".digits").fill(digits)
+    await button(mac, "Connect my phone").click()
     await phone.getByText("Ready for a screen").waitFor()
     for (const page of [mac, phone]) {
       assert.doesNotMatch(await page.locator("body").innerText(), /Via TURN|\bDirect\b|WebRTC|Safari/)
@@ -415,7 +423,7 @@ try {
     await actualVideo(phone, ".screenVideo video")
     await button(phone, "Close").click()
     await mac.getByText("Session closed").waitFor()
-    assert(await phone.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
+    assert(await phone.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v2") === null))
     if (!liveTab) assert(await mac.evaluate(() => window.shares.every((t) => t.readyState === "ended")))
     console.log("PASS screen removal, re-add, disconnection and track cleanup")
   }

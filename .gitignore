@@ -19,3 +19,18 @@ PocketdiveHost-Mac
 PocketdiveHost-Windows.exe
 
 .cloudflare/
+*.p8
+*.pfx
+*.key
+*.cer
+*.csr
+*.provisionprofile
+*.zip
+*.dmg
+*.xcresult/
+.vercel/
+.wrangler/
+node_modules/
+test-results/
+playwright-report/
+__pycache__/

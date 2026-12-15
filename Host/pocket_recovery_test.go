@@ -63,7 +63,7 @@ func TestLongSessionAndOfflineWait(t *testing.T) {
 		input, panel := io.Pipe()
 		defer input.Close()
 		defer panel.Close()
-		ctx, cancel, armed := watchPanel(input, &pocketVoice{})
+		ctx, cancel, armed := watchPanel(input, &pocketVoice{}, nil)
 		defer cancel()
 		_, _ = io.WriteString(panel, "visible\n")
 		<-armed
@@ -97,6 +97,35 @@ func TestLongSessionAndOfflineWait(t *testing.T) {
 		synctest.Wait()
 		if ctx.Err() == nil {
 			t.Fatal("panel exit did not revoke session")
+		}
+	})
+}
+
+func TestCloseNoticeSurvivesSlowCache(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		room, _ := newPocketRoom(true)
+		r := pocketRecovery{room: room}
+		requests := 0
+		var notice string
+		room.client.Transport = simulatedCache(func(req *http.Request) (*http.Response, error) {
+			requests++
+			var payload map[string]string
+			if json.NewDecoder(req.Body).Decode(&payload) != nil || payload["slot"] != "close" {
+				t.Fatal("expected close")
+			}
+			if requests == 1 {
+				return nil, errors.New("temporary outage")
+			}
+			time.Sleep(750 * time.Millisecond)
+			if req.Context().Err() != nil {
+				t.Fatal("notification canceled early")
+			}
+			notice = payload["box"]
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		})
+		r.end()
+		if _, err := r.request(room, pocketReply{Closed: notice}); !errors.Is(err, errPhoneClosed) || requests != 2 {
+			t.Fatal("close not delivered")
 		}
 	})
 }

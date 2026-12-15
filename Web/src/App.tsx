@@ -6,26 +6,24 @@ import {
   QrCode,
   X,
   ChevronRight,
-  Check,
   ScanLine,
   Camera,
   Smartphone,
   Mic,
   LockKeyhole,
-  Copy,
   ArrowUpRight,
   Monitor,
   CircleHelp,
 } from "lucide-react"
 import { Session, type State } from "./session"
 import { Mac, Phone } from "./Live"
-import { restore, save } from "./reconnect"
+import { restore, forget } from "./grant"
 
 const params = new URLSearchParams(location.hash.slice(1))
-const returning = location.hash ? undefined : restore()
+const returning = location.hash ? undefined : await restore()
 const native = params.has("pocket") || !!returning?.menu
 const secret = params.get("pocket") ?? params.get("join")
-if (params.has("pocket") || params.has("join")) save()
+if (params.has("pocket") || params.has("join")) forget()
 if (location.hash) history.replaceState(null, "", location.pathname)
 params.delete("join")
 params.delete("pocket")
@@ -148,7 +146,7 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
             <ol className="steps">
               <li>
                 <strong>Scan the code on your Mac.</strong> Point your phone’s camera at the code and tap the
-                link. Check that the numbers match, then approve on your Mac.
+                link. Follow the check on your Mac before sharing.
               </li>
               <li>
                 <strong>Choose what to share.</strong> Add each display, window or tab separately. Keep the
@@ -206,8 +204,8 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
           <>
             <p>
               {native
-                ? "Your Mac granted one connection to the phone that scanned its private code. End the session in the Pocketdive menu or tap Close here."
-                : "Each browser code expires after five minutes. Compare the numbers on both devices before approving. Keep the code private."}
+                ? "Keep the QR and six digits private. Use Pocketdive 0.5 or later to require approval on your Mac. End the session in the Mac menu or tap Close here."
+                : "Each browser code expires after five minutes. Enter only the six digits shown on your own phone. Keep the code private."}
             </p>
             <p>
               Your screens, voice and camera are encrypted between devices. Pocketdive doesn’t record them.
@@ -221,8 +219,8 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
             </p>
             {(secret || returning) && (
               <p>
-                To reconnect after a refresh, this tab keeps a temporary key. Use Close to forget it. Your mic
-                and camera stay off until you turn them on again.
+                To reconnect after a refresh, this tab keeps an encrypted reconnect key. Use Close to forget
+                it. Your mic and camera stay off until you turn them on again.
               </p>
             )}
             <small>Pocketdive is an independent tool. It isn’t affiliated with OpenAI.</small>
@@ -239,7 +237,6 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
 }
 function QR({ s, restart }: { s: State; restart: () => void }) {
   const [now, setNow] = useState(Date.now())
-  const [copy, setCopy] = useState("Copy link")
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
@@ -262,51 +259,53 @@ function QR({ s, restart }: { s: State; restart: () => void }) {
             <RefreshCw size={15} />
             {s.qr ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : "–:––"}
           </button>
-          <i />
-          <button
-            disabled={!s.url}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(s.url)
-                setCopy("Copied")
-              } catch {
-                setCopy("Blocked")
-              }
-              setTimeout(() => setCopy("Copy link"), 2200)
-            }}
-          >
-            {copy === "Copied" ? <Check size={15} /> : <Copy size={15} />}
-            {copy}
-          </button>
+          <span>Keep the code private</span>
         </div>
       </div>
     </div>
   )
 }
 function Match({ s, link }: { s: State; link: Session }) {
+  const [digits, setDigits] = useState("")
   return (
     <div className="paper match">
       <div className="badge">
         <ShieldCheck />
       </div>
-      <h2>{s.phone ? "Check your Mac" : "Is this your phone?"}</h2>
-      <p>
-        {s.phone
-          ? "Compare these numbers and approve the connection on your Mac."
-          : "Approve only if these six digits match the ones on your phone."}
-      </p>
-      <div className="digits">
-        {s.code.slice(0, 3)} {s.code.slice(3)}
-      </div>
+      <h2>{s.phone ? "Enter this on your Mac" : "Check your phone"}</h2>
       {s.phone ? (
-        <div className="pending">
-          <LoaderCircle className="spin" />
-          Waiting for approval
-        </div>
+        <>
+          <p>
+            {native
+              ? "Type these six digits in the Pocketdive menu on your own Mac."
+              : "Type these six digits in the Pocketdive tab on your own computer."}{" "}
+            Never send them to anyone.
+          </p>
+          <div className="digits">
+            {s.code.slice(0, 3)} {s.code.slice(3)}
+          </div>
+          <div className="pending">
+            <LoaderCircle className="spin" />
+            Waiting for approval
+          </div>
+        </>
       ) : (
-        <button className="primary big" onClick={link.approve}>
-          Approve connection <ChevronRight size={19} />
-        </button>
+        <>
+          <p>Enter the six digits on your own phone. Never use a code someone sent you.</p>
+          <input
+            className="digits"
+            aria-label="Six digits from your phone"
+            autoFocus
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="000 000"
+            value={digits}
+            onChange={(e) => setDigits(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          />
+          <button className="primary big" disabled={digits.length !== 6} onClick={() => link.approve(digits)}>
+            Connect my phone <ChevronRight size={19} />
+          </button>
+        </>
       )}
       <button className="minor" onClick={() => link.end("Pairing canceled.")}>
         {s.phone ? "Cancel" : "Decline"}

@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"io"
 	"net"
+	"net/http"
+	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func TestPocketLocalAddresses(t *testing.T) {
@@ -24,5 +29,38 @@ func TestPocketLocalAddresses(t *testing.T) {
 		if !usableLocalIP(ip, nil) {
 			t.Errorf("fallback should keep %s when the OS has no default IPv6 source", tc.address)
 		}
+	}
+}
+
+func TestRetryOffer(t *testing.T) {
+	for _, status := range []int{410, 503, 403, 409, 429} {
+		synctest.Test(t, func(t *testing.T) {
+			room, _ := newPocketRoom(true)
+			var first string
+			calls := 0
+			room.client.Transport = simulatedCache(func(req *http.Request) (*http.Response, error) {
+				calls++
+				body, _ := io.ReadAll(req.Body)
+				if calls == 1 {
+					first = string(body)
+				}
+				if string(body) != first {
+					t.Fatal("retry changed encrypted offer")
+				}
+				code := status
+				if calls == 3 {
+					code = 200
+				}
+				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+			})
+			err := room.offer(context.Background(), "test", nil, nil)
+			if status == 410 || status == 503 {
+				if err != nil || calls != 3 {
+					t.Fatalf("temporary %d did not recover", status)
+				}
+			} else if calls != 1 || err == nil {
+				t.Fatalf("denied status %d retried", status)
+			}
+		})
 	}
 }
