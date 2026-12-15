@@ -1,4 +1,4 @@
-# Pocketdive 0.5.0 · Developer handoff
+# Pocketdive 0.5.1 · Developer handoff
 
 Start with the [Mac menu](README.md). The phone browser handles viewing, the camera and the microphone on iPhone. The menu app owns the WebRTC session, display list, floating camera and voice routing. The native iPhone viewer is optional. [Connection paths](ARCHITECTURE.md) explains the differences.
 
