@@ -1,0 +1,261 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"regexp"
+	"time"
+
+	"github.com/pion/ice/v4"
+	"github.com/pion/webrtc/v4"
+)
+
+// The menu and Safari use the same encrypted rendezvous as Web/src/pair.ts.
+// The URL fragment is never sent to the service. No R1 identity is involved.
+type pocketRoom struct {
+	origin, id, owner string
+	box               cipher.AEAD
+	client            *http.Client
+}
+type pocketReply struct {
+	Box        string
+	Turn       bool
+	ICEServers []webrtc.ICEServer
+}
+
+var errTurnWait = errors.New("TURN request throttled")
+var pairingFailed = errors.New("phone pairing unavailable")
+
+func newPocketRoom(local bool) (*pocketRoom, string) {
+	origin := webOrigin
+	if local {
+		origin = "http://127.0.0.1:5173"
+	}
+	key := make([]byte, 32)
+	owner := make([]byte, 32)
+	rand.Read(key)
+	rand.Read(owner)
+	digest := sha256.Sum256(key)
+	block, _ := aes.NewCipher(key)
+	box, _ := cipher.NewGCM(block)
+	client := &http.Client{Timeout: 9 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	room := &pocketRoom{origin, hex.EncodeToString(digest[:]), hex.EncodeToString(owner), box, client}
+	return room, origin + "/#pocket=" + b64.EncodeToString(key)
+}
+func (r *pocketRoom) api(ctx context.Context, action, slot, box string) (pocketReply, error) {
+	var result pocketReply
+	data := map[string]string{"id": r.id, "action": action, "slot": slot, "box": box}
+	if action != "read" {
+		data["owner"] = r.owner
+	}
+	body, _ := json.Marshal(data)
+	req, err := http.NewRequestWithContext(ctx, "POST", r.origin+"/api/pair", bytes.NewReader(body))
+	if err != nil {
+		return result, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", r.origin)
+	if (action == "create" || action == "turn") && r.origin == webOrigin {
+		if access := os.Getenv("POCKETDIVE_TURN_ACCESS"); len(access) == 64 {
+			req.Header.Set("X-Pocketdive-Host", access)
+		}
+	}
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return result, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		if resp.StatusCode == http.StatusTooManyRequests && action == "turn" {
+			return result, errTurnWait
+		}
+		return result, pairingFailed
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, 64000)).Decode(&result)
+	return result, err
+}
+func (r *pocketRoom) end() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, _ = r.api(ctx, "end", "", "")
+}
+func (r *pocketRoom) read(ctx context.Context, slot string, to any) error {
+	for retries := 0; ; {
+		result, err := r.api(ctx, "read", slot, "")
+		if err != nil {
+			retries++
+			if retries > 2 {
+				return pairingFailed
+			}
+		} else {
+			retries = 0
+			if result.Box != "" {
+				data, e := base64.StdEncoding.DecodeString(result.Box)
+				if e != nil || len(data) < 28 {
+					return pairingFailed
+				}
+				plain, e := r.box.Open(nil, data[:12], data[12:], []byte(slot))
+				if e != nil {
+					return pairingFailed
+				}
+				return json.Unmarshal(plain, to)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(650 * time.Millisecond):
+		}
+	}
+}
+func (r *pocketRoom) offer(ctx context.Context, nonce string, desc *webrtc.SessionDescription, ice []webrtc.ICEServer) error {
+	value := map[string]any{"nonce": nonce, "offer": desc}
+	if len(ice) > 0 {
+		value["iceServers"] = ice
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	iv := make([]byte, 12)
+	rand.Read(iv)
+	data := r.box.Seal(iv, iv, raw, []byte("offer"))
+	_, err = r.api(ctx, "send", "offer", base64.StdEncoding.EncodeToString(data))
+	return err
+}
+
+// macOS can advertise several global IPv6 addresses on the same interface.
+// WebKit can stop responding on one of those paths after initial checks but
+// before ICE nomination. Offer the OS-selected public IPv6 source alongside
+// IPv4 and private routes. A UDP connect asks the kernel for the source
+// without sending a packet to the documentation-only destination.
+func preferredV6() net.IP {
+	conn, err := net.DialUDP("udp6", nil, &net.UDPAddr{IP: net.ParseIP("2001:db8::1"), Port: 3478})
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	ip := conn.LocalAddr().(*net.UDPAddr).IP
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return nil
+	}
+	return ip
+}
+
+func usableLocalIP(ip, preferred net.IP) bool {
+	return preferred == nil || ip.To4() != nil || ip.IsPrivate() || ip.Equal(preferred)
+}
+
+var cloudflareICE = regexp.MustCompile(`^(stun:stun[.]cloudflare[.]com:(443|3478)|turns?:turn[.]cloudflare[.]com:(80|443|3478|5349)([?]transport=(udp|tcp))?)$`)
+
+func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc.PeerConnection) error, forceTURN bool) (*webrtc.PeerConnection, error) {
+	created, e := r.api(ctx, "create", "", "")
+	if e != nil {
+		return nil, e
+	}
+	if qr != "" {
+		emit("pocket", qr)
+	}
+	var nonce string
+	if r.read(ctx, "hello", &nonce) != nil || len(nonce) != 64 {
+		return nil, pairingFailed
+	}
+	if _, e := hex.DecodeString(nonce); e != nil {
+		return nil, pairingFailed
+	}
+	if qr != "" {
+		emit("pairing", "1")
+	}
+	servers := []webrtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
+	var extra []webrtc.ICEServer
+	if created.Turn {
+		reply, err := r.api(ctx, "turn", "", "")
+		if errors.Is(err, errTurnWait) {
+			// A newly written hello can take a moment to reach the serving instance.
+			select {
+			case <-time.After(900 * time.Millisecond):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			reply, err = r.api(ctx, "turn", "", "")
+		}
+		if err == nil {
+			for _, server := range reply.ICEServers {
+				for _, url := range server.URLs {
+					if !cloudflareICE.MatchString(url) {
+						return nil, pairingFailed
+					}
+				}
+				extra = append(extra, server)
+			}
+		}
+	}
+	var settings webrtc.SettingEngine
+	preferred := preferredV6()
+	settings.SetIPFilter(func(ip net.IP) bool { return usableLocalIP(ip, preferred) })
+	// Safari can advertise disposable .local names. Accept incoming peer-reflexive
+	// candidates without racing a multicast lookup for those names.
+	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	api := webrtc.NewAPI(webrtc.WithSettingEngine(settings))
+	config := webrtc.Configuration{ICEServers: append(servers, extra...)}
+	if forceTURN {
+		if len(extra) == 0 {
+			return nil, pairingFailed
+		}
+		config.ICETransportPolicy = webrtc.ICETransportPolicyRelay
+	}
+	pc, e := api.NewPeerConnection(config)
+	if e != nil {
+		return nil, e
+	}
+	success := false
+	defer func() {
+		if !success {
+			_ = pc.Close()
+		}
+	}()
+	if e = bind(pc); e != nil {
+		return nil, e
+	}
+	desc, e := pc.CreateOffer(nil)
+	if e != nil {
+		return nil, e
+	}
+	gathered := webrtc.GatheringCompletePromise(pc)
+	if e = pc.SetLocalDescription(desc); e != nil {
+		return nil, e
+	}
+	select {
+	case <-gathered:
+	case <-time.After(4 * time.Second):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if e = r.offer(ctx, nonce, pc.LocalDescription(), extra); e != nil {
+		return nil, e
+	}
+	var answer struct {
+		Nonce  string
+		Answer webrtc.SessionDescription
+	}
+	if r.read(ctx, "answer", &answer) != nil || answer.Nonce != nonce || answer.Answer.Type != webrtc.SDPTypeAnswer {
+		return nil, pairingFailed
+	}
+	if e = pc.SetRemoteDescription(answer.Answer); e != nil {
+		return nil, e
+	}
+	success = true
+	return pc, nil
+}

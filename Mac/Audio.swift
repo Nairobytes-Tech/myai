@@ -38,7 +38,7 @@ enum Inputs {
     var value = id
     return AudioObjectSetPropertyData(system, &a, 0, nil, 4, &value) == noErr
   }
-  static let saved = "inputBeforeRelay"
+  static let saved = "inputBeforePocketdive"
   static func activate() -> Bool {
     guard let target = cable else { return false }
     let old = current

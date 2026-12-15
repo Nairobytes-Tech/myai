@@ -1,14 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>Relay</string>
-<key>CFBundleIdentifier</key><string>local.relay.mac</string>
-<key>CFBundleExecutable</key><string>Relay</string>
+<key>CFBundleDisplayName</key><string>Pocketdive</string>
+<key>CFBundleName</key><string>Pocketdive</string>
+<key>CFBundleIdentifier</key><string>local.pocketdive.mac</string>
+<key>CFBundleExecutable</key><string>Pocketdive</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleIconFile</key><string>Relay.icns</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleIconFile</key><string>Pocketdive.icns</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSLocalNetworkUsageDescription</key><string>Accept secure remote sessions from the iPhone you paired with this Mac.</string>
+<key>CFBundleURLTypes</key><array><dict>
+<key>CFBundleURLName</key><string>local.pocketdive.mac.voice</string>
+<key>CFBundleURLSchemes</key><array><string>pocketdive-voice</string></array>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+</dict></array>
 </dict></plist>

@@ -1,0 +1,375 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"image/jpeg"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pion/webrtc/v4"
+)
+
+const pictureChunk = 12 * 1024
+
+// One-use Safari session. The menu owns the process via stdin. Closing the
+// pipe revokes access. Only display indexes from the Mac's list are accepted.
+func runPocket(demo, local bool, displays string, viewOnly bool) error {
+	if !panel || local && !demo {
+		return pairingFailed
+	}
+	ids := []uint32{}
+	for _, raw := range strings.Split(displays, ",") {
+		id, e := strconv.ParseUint(raw, 10, 32)
+		if e != nil || len(ids) >= 16 {
+			return pairingFailed
+		}
+		ids = append(ids, uint32(id))
+	}
+	if demo {
+		ids = []uint32{1, 2}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+	defer cancel()
+	armed := make(chan struct{}, 1)
+	go func() {
+		in := bufio.NewScanner(os.Stdin)
+		for in.Scan() {
+			if in.Text() != "visible" {
+				break
+			}
+			select {
+			case armed <- struct{}{}:
+			default:
+			}
+		}
+		cancel()
+	}()
+	room, qr := newPocketRoom(local)
+	// A resume key is delivered over the established DTLS channel, never in
+	// the original QR or a URL. Each successful connection rotates it. All
+	// retries share the same parent, display allowlist and two-hour deadline.
+	started := false
+	defer func() {
+		if started {
+			emit("session", "-")
+		}
+	}()
+	for {
+		next, link := newPocketRoom(local)
+		_, secret, _ := strings.Cut(link, "#pocket=")
+		onReady := func(ctx context.Context) error {
+			if started {
+				emit("recovering", "0")
+				return nil
+			}
+			started = true
+			emit("session", "pocket")
+			select {
+			case <-armed:
+				return nil
+			case <-time.After(6 * time.Second):
+				return pairingFailed
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		err := connectPocket(ctx, room, qr, secret, onReady, demo, viewOnly, ids)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if !started || !errors.Is(err, transportLost) {
+			return err
+		}
+		emit("photo", "-")
+		emit("recovering", "1")
+		room, qr = next, ""
+	}
+}
+
+var transportLost = errors.New("connection interrupted")
+
+func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, onReady func(context.Context) error, demo, viewOnly bool, ids []uint32) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	var channel, pictures *webrtc.DataChannel
+	ready := make(chan struct{}, 2)
+	packets := make(chan webrtc.DataChannelMessage, 64)
+	photos := make(chan []byte, 32)
+	bind := func(pc *webrtc.PeerConnection) error {
+		var err error
+		channel, err = pc.CreateDataChannel("pocketdive", nil)
+		if err != nil {
+			return err
+		}
+		pictures, err = pc.CreateDataChannel("pictures", nil)
+		if err != nil {
+			return err
+		}
+		if demo {
+			pc.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) { emit("ice", state.String()) })
+		}
+		pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+			if demo {
+				emit("transport", state.String())
+			}
+			if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed || state == webrtc.PeerConnectionStateDisconnected {
+				cancel()
+			}
+		})
+		for _, dc := range []*webrtc.DataChannel{channel, pictures} {
+			dc.OnOpen(func() {
+				select {
+				case ready <- struct{}{}:
+				case <-ctx.Done():
+				}
+			})
+			dc.OnClose(cancel)
+		}
+		channel.OnMessage(func(m webrtc.DataChannelMessage) {
+			if len(m.Data) > 1024 {
+				cancel()
+				return
+			}
+			select {
+			case packets <- m:
+			default:
+				cancel()
+			}
+		})
+		pictures.OnMessage(func(m webrtc.DataChannelMessage) {
+			if m.IsString || len(m.Data) < 2 || len(m.Data) > pictureChunk+1 {
+				cancel()
+				return
+			}
+			select {
+			case photos <- m.Data:
+			default:
+				cancel()
+			}
+		})
+		return nil
+	}
+	pairing, expire := context.WithTimeout(ctx, 2*time.Minute)
+	defer expire()
+	pc, err := room.negotiate(pairing, qr, bind, demo && os.Getenv("POCKETDIVE_TEST_TURN_ONLY") == "1")
+	if err != nil {
+		room.end()
+		return pairingFailed
+	}
+	defer pc.Close()
+	go room.end()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-ready:
+		case <-pairing.Done():
+			return pairingFailed
+		}
+	}
+	// The scanning client has proved possession of the QR key and completed
+	// DTLS. Wait for the menu to remove the code before capturing anything.
+	select {
+	case m := <-packets:
+		if !m.IsString || string(m.Data) != "ready" {
+			return pairingFailed
+		}
+	case <-pairing.Done():
+		return pairingFailed
+	}
+	if err := onReady(ctx); err != nil {
+		return err
+	}
+	expire()
+	if demo {
+		if pair, e := pc.SCTP().Transport().ICETransport().GetSelectedCandidatePair(); e == nil && pair != nil {
+			if pair.Local.Typ == webrtc.ICECandidateTypeRelay || pair.Remote.Typ == webrtc.ICECandidateTypeRelay {
+				emit("path", "turn")
+			} else {
+				emit("path", "direct")
+			}
+		}
+	}
+	err = servePocket(ctx, cancel, demo, viewOnly, ids, channel, pictures, packets, photos, secret)
+	cancel()
+	if !errors.Is(err, transportLost) || parent.Err() != nil {
+		// Tell Safari that an intentional stop must not start a recovery.
+		if channel.ReadyState() == webrtc.DataChannelStateOpen {
+			_ = channel.SendText("ended")
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	return err
+}
+
+func sendPicture(dc *webrtc.DataChannel, id int, b []byte) error {
+	if len(b) == 0 || len(b) > 2*1024*1024 {
+		return errors.New("display unavailable")
+	}
+	for len(b) > 0 {
+		n := min(pictureChunk, len(b))
+		packet := make([]byte, n+2)
+		packet[0] = byte(id)
+		if n == len(b) {
+			packet[1] = 1
+		}
+		copy(packet[2:], b[:n])
+		if err := dc.Send(packet); err != nil {
+			return err
+		}
+		b = b[n:]
+	}
+	return nil
+}
+
+func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly bool, ids []uint32, dc, images *webrtc.DataChannel, packets <-chan webrtc.DataChannelMessage, photos <-chan []byte, resume string) error {
+	send := func(s string) {
+		if dc.SendText(s) != nil {
+			cancel()
+		}
+	}
+	driver := !viewOnly && (demo || cableAvailable())
+	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver, "resume": resume})
+	send(string(info))
+	// Limit capture to one outstanding frame. A slow phone cannot grow a queue.
+	requests := make(chan int, 1)
+	go func() {
+		var last time.Time
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case index := <-requests:
+				if wait := time.Until(last.Add(time.Second / 15)); wait > 0 {
+					time.Sleep(wait)
+				}
+				if ctx.Err() != nil {
+					return
+				}
+				last = time.Now()
+				var frame []byte
+				if demo {
+					frame = fake(.35+.3*float64(index), .5)
+				} else {
+					frame = captureDisplay(ids[index])
+				}
+				if len(frame) == 0 {
+					emit("error", "screen")
+					send("screen-error")
+					continue
+				}
+				if images.BufferedAmount() > 3*1024*1024 || sendPicture(images, index, frame) != nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	var speaking bool
+	mute := func() {
+		if speaking {
+			speaking = false
+			if !demo {
+				stopAudio()
+			}
+			emit("voice", 0)
+		}
+	}
+	defer mute()
+	var lastPCM, lastMeter, lastPhoto time.Time
+	var photo []byte
+	count := 0
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	lastSignal := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return transportLost
+		case <-tick.C:
+			if time.Since(lastSignal) > 20*time.Second {
+				return transportLost
+			}
+			if speaking && time.Since(lastPCM) > 2*time.Second {
+				mute()
+				send("muted")
+			}
+			count = 0
+		case data := <-photos:
+			if len(data) == 2 && data[0] == 2 && data[1] == 0 {
+				photo = nil
+				emit("photo", "-")
+				continue
+			}
+			if len(photo)+len(data) > 360*1024 || data[0] > 1 {
+				return pairingFailed
+			}
+			photo = append(photo, data[1:]...)
+			if data[0] == 0 {
+				continue
+			}
+			cfg, err := jpeg.DecodeConfig(bytes.NewReader(photo))
+			if err != nil || cfg.Width > 1280 || cfg.Height > 1280 {
+				return pairingFailed
+			}
+			if time.Since(lastPhoto) > 75*time.Millisecond {
+				emit("photo", base64.StdEncoding.EncodeToString(photo))
+				lastPhoto = time.Now()
+			}
+			photo = nil
+		case m := <-packets:
+			lastSignal = time.Now()
+			count++
+			if count > 160 {
+				return pairingFailed
+			}
+			if m.IsString {
+				msg := string(m.Data)
+				switch {
+				case msg == "bye":
+					return nil
+				case msg == "ping":
+					send("pong")
+				case msg == "mute":
+					mute()
+
+				case strings.HasPrefix(msg, "frame "):
+					index, err := strconv.Atoi(strings.TrimPrefix(msg, "frame "))
+					if err != nil || index < 0 || index >= len(ids) {
+						return pairingFailed
+					}
+					select {
+					case requests <- index:
+					default:
+					}
+				default:
+					return pairingFailed
+				}
+				continue
+			}
+			if len(m.Data) != 960 || !driver {
+				return pairingFailed
+			}
+			if !demo && !play(m.Data) {
+				mute()
+				emit("error", "audio")
+				send("audio-error")
+				return nil
+			}
+			lastPCM = time.Now()
+			if !speaking {
+				speaking = true
+				emit("voice", 1)
+			}
+			if time.Since(lastMeter) > 75*time.Millisecond {
+				lastMeter = time.Now()
+				emit("peak", audioPeak(m.Data))
+			}
+		}
+	}
+}

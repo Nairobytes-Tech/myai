@@ -8,13 +8,16 @@
 
 static SCContentFilter *filter;
 static SCStreamConfiguration *cfg;
-void *grab(int *size) {
+static CGDirectDisplayID chosen;
+void *grab(int *size, unsigned int requested) {
  @autoreleasepool {
   if (!CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess()) return NULL;
+  CGDirectDisplayID target=requested ? requested : CGMainDisplayID();
+  if(chosen!=target){[filter release];[cfg release];filter=nil;cfg=nil;chosen=target;}
   if (!filter) {
    dispatch_semaphore_t done=dispatch_semaphore_create(0);
    [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES completionHandler:^(SCShareableContent *content,NSError *e){
-    for(SCDisplay *d in content.displays) if(d.displayID==CGMainDisplayID()) {
+    for(SCDisplay *d in content.displays) if(d.displayID==target) {
      filter=[[SCContentFilter alloc] initWithDisplay:d excludingWindows:@[]];
      cfg=[[SCStreamConfiguration alloc] init];cfg.width=MIN(d.width,1280);cfg.height=cfg.width*d.height/d.width;cfg.showsCursor=YES;
     }
@@ -39,37 +42,6 @@ void *grab(int *size) {
   *size=(int)data.length;void *p=malloc(*size);if(p)memcpy(p,data.bytes,*size);return p;
  }
 }
-static void key(int code,int flags,NSString *s){
- for(int down=1;down>=0;down--){
-  CGEventRef e=CGEventCreateKeyboardEvent(NULL,code,down);
-  CGEventSetFlags(e,flags);
-  if(s){UniChar chars[4];[s getCharacters:chars];CGEventKeyboardSetUnicodeString(e,s.length,chars);}
-  CGEventPost(kCGHIDEventTap,e);CFRelease(e);
- }
-}
-int control(char *action,double x,double y,char *txt){
- @autoreleasepool {
-  if(!AXIsProcessTrustedWithOptions((CFDictionaryRef)@{(id)kAXTrustedCheckOptionPrompt:@YES})) return 0;
-  NSString *op=[NSString stringWithUTF8String:action];
-  if([op isEqual:@"move"] || [op isEqual:@"click"]){
-   CGRect r=CGDisplayBounds(CGMainDisplayID());
-   CGPoint pt=CGPointMake(x*(r.size.width-1),y*(r.size.height-1));
-   CGEventType ev[]={kCGEventMouseMoved,kCGEventLeftMouseDown,kCGEventLeftMouseUp};
-   for(int i=0;i<([op isEqual:@"click"]?3:1);i++){
-    CGEventRef e=CGEventCreateMouseEvent(NULL,ev[i],pt,kCGMouseButtonLeft);
-    if(i)CGEventSetIntegerValueField(e,kCGMouseEventClickState,1);
-    CGEventPost(kCGHIDEventTap,e);CFRelease(e);
-   }
-  }else if([op isEqual:@"type"]){
-   NSString *s=[NSString stringWithUTF8String:txt];
-   for(NSUInteger i=0;i<s.length;){NSUInteger n=CFStringIsSurrogateHighCharacter([s characterAtIndex:i])?2:1;key(0,0,[s substringWithRange:NSMakeRange(i,n)]);i+=n;}
-  }else if([op isEqual:@"open"])key(49,kCGEventFlagMaskControl,nil);
-  else if([op isEqual:@"voice"])key(2,kCGEventFlagMaskCommand,nil);
-  else if([op isEqual:@"enter"])key(36,0,nil);
-  else if([op isEqual:@"back"])key(51,0,nil);
-  return 1;
- }
-}
 // Route only to BlackHole 2ch. Never intentionally use the default speakers.
 static AudioQueueRef queue;
 static atomic_int pending;
@@ -77,11 +49,10 @@ static void finished(void *ctx,AudioQueueRef q,AudioQueueBufferRef b){
  AudioQueueFreeBuffer(q,b);atomic_fetch_sub(&pending,1);
 }
 void silence(void){if(queue){AudioQueueStop(queue,true);AudioQueueDispose(queue,true);queue=NULL;}atomic_store(&pending,0);}
-int audio(void *data,int len){
- if(!queue){
+static CFStringRef cableUID(void){
   AudioObjectPropertyAddress a={kAudioHardwarePropertyDevices,kAudioObjectPropertyScopeGlobal,kAudioObjectPropertyElementMain};
   AudioDeviceID devices[128];UInt32 bytes=sizeof(devices);
-  if(AudioObjectGetPropertyData(kAudioObjectSystemObject,&a,0,NULL,&bytes,devices))return 0;
+  if(AudioObjectGetPropertyData(kAudioObjectSystemObject,&a,0,NULL,&bytes,devices))return NULL;
   CFStringRef uid=NULL;
   for(int i=0;i<bytes/sizeof(AudioDeviceID);i++){
    CFStringRef name=NULL;UInt32 n=sizeof(name);a.mSelector=kAudioObjectPropertyName;
@@ -89,6 +60,17 @@ int audio(void *data,int len){
    int match=CFEqual(name,CFSTR("BlackHole 2ch"));CFRelease(name);
    if(match){a.mSelector=kAudioDevicePropertyDeviceUID;AudioObjectGetPropertyData(devices[i],&a,0,NULL,&n,&uid);break;}
   }
+  return uid;
+}
+int cableAvailableNative(void){
+ CFStringRef uid=cableUID();
+ if(!uid)return 0;
+ CFRelease(uid);
+ return 1;
+}
+int audio(void *data,int len){
+ if(!queue){
+  CFStringRef uid=cableUID();
   if(!uid)return 0;
   AudioStreamBasicDescription fmt={24000,kAudioFormatLinearPCM,kLinearPCMFormatFlagIsSignedInteger|kLinearPCMFormatFlagIsPacked,2,1,2,1,16,0};
   int bad=AudioQueueNewOutput(&fmt,finished,NULL,NULL,NULL,0,&queue)||AudioQueueSetProperty(queue,kAudioQueueProperty_CurrentDevice,&uid,sizeof(uid));

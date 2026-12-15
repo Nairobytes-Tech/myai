@@ -1,0 +1,60 @@
+# Pocketdive in Safari
+
+Start in the [Mac menu](../README.md). Open Pocketdive, scan the menu QR with your iPhone camera and open Safari. The link selects the menu connection automatically. The phone shows the main screen first, offers all displays available at pairing and sends voice or camera only when enabled. Hiding Safari stops phone capture. The Mac continues to own the session until disconnect or timeout. Keep the Mac awake. There is no Mac audio return.
+
+## Optional desktop website
+
+For a single window, individual Chrome tabs or a Mac without the app, open [the website](https://getpocketdive.vercel.app/) in Chrome on the Mac. Use the browser QR, check the six digits on both devices and approve on the Mac. Chrome asks the Mac user to pick each display, tab or window separately. This picker applies only to the desktop website. Keep the Mac tab open. The phone can switch tracks, zoom and pan. For camera use, keep its preview visible to Skydive or float it in picture-in-picture.
+
+For voice in the website path, finish setup in the Mac app. Choose **Connect Mac app** in the Mac tab. Allow local network access and the Pocketdive launch. Check the digits again in the Mac app before approving. Unmute on your phone and confirm Listening in Skydive. Mute or disconnect to stop. Check the previous input returns. Other apps using the default Mac microphone can hear you too.
+
+## Develop and verify
+
+Use Node 22.13+ or a newer supported LTS. Run `npm ci`, then `npm run dev -- --host 127.0.0.1`. Vite handles the pairing endpoint locally. Phone capture requires HTTPS outside localhost. Use a real hosted origin for a physical phone. No private IP should be exposed on the internet.
+
+Run the following from this folder. Install Playwright’s Chromium and WebKit builds first if missing. Use unused test ports. The native tests require macOS and Go.
+
+```sh
+npm run build
+mkdir -p ../.build
+(cd ../Host && go build -trimpath -o ../.build/pocketdive-host .)
+npm run test:menu
+WEBKIT=1 npm run test:menu
+SCREEN_ONLY=1 npm run test:menu
+npm run test:voice
+MEDIA=1 HELPER=1 npm test
+MEDIA=mac WEBKIT=1 HELPER=1 npm test
+MEDIA=1 DECLINE=1 npm test
+TAB=1 MEDIA=mac npm test
+```
+
+The menu harness launches a synthetic Go helper, decodes a QR in memory and checks the pixel pattern from two displays, camera flip and hide, audio, mute, disconnect and replay. It expects Vite at http://127.0.0.1:5173. Set PRODUCTION=1 on the menu test to use the production pairing service with synthetic media. WebKit runs in a phone-sized viewport with generated media. Test a physical iPhone separately.
+
+The desktop website harness decodes its QR in memory. It checks pre-approval isolation, displays, camera, local gestures, audio analysis, mute and cleanup. HELPER swaps only the OS launch for an auto-approved synthetic Go process with audio output disabled. TAB captures a dedicated sample tab using Chrome. Run one voice test at a time. The optional POCKET_URL points to the deployed origin, without a trailing slash. Never log a QR or invitation.
+
+## Deploy
+
+The Vercel project root must be **Web**. Deploy only this directory. Keep the native sources, driver, installers, test credentials and signing materials private. The server uses short-lived regional runtime cache entries, so select a single function region. Eviction can require scanning a fresh code. Session content is sent over WebRTC.
+
+### Cloudflare TURN
+
+STUN runs by default. The menu app on an enrolled Mac can use Cloudflare TURN when WebRTC cannot connect directly. The optional desktop website and unenrolled installations use direct connections. The optional native iPhone app has its own private network requirements.
+
+1. Create a dedicated [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/). Save the ID and API token in Vercel as sensitive server-side production variables `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`. Never ship them in a client, bundle or QR.
+2. On the Mac to enroll, run `/Applications/Pocketdive.app/Contents/MacOS/Pocketdive --turn-id` as the person who uses Pocketdive. This creates a random installation secret in that user’s local application preferences if needed. It prints only the SHA-256 hash of the lowercase hex string. Keep installation details private.
+3. Add the hash to the sensitive production variable `TURN_HOST_HASHES`. Preserve the existing comma-separated list. Temporary entries can use `hash:unixExpirySeconds`. Redeploy the Web project and reopen the Mac app. To revoke future issuance, remove that entry and redeploy. Already issued credentials can last up to two hours.
+4. Scan the menu QR and keep the same Safari page open while switching networks. Verify **Direct** or **Via TURN** on the phone. Reconnection has a two-minute limit. After recovery verify the mic and camera are off, then test both again.
+
+Use a dedicated, expiring test enrollment for the following synthetic production checks. Set `POCKETDIVE_TURN_ACCESS` privately in the test environment to a random 64-character lowercase hex string. Enroll its SHA-256 hash as above. Never print the secret or pass it as a command argument. The first two runs force the phone to use TURN after an interruption. The last run forces TURN throughout.
+
+```sh
+PRODUCTION=1 WEBKIT=1 HANDOFF=turn npm run test:menu
+PRODUCTION=1 HANDOFF=turn npm run test:menu
+PRODUCTION=1 WEBKIT=1 HANDOFF=1 POCKETDIVE_TEST_TURN_ONLY=1 npm run test:menu
+```
+
+The helper checks its selected ICE candidate pair. The tests also check for display pixels and fresh microphone samples. They simulate the outage and media. Repeat on a physical iPhone with Wi-Fi off to confirm carrier behavior. For a separate loopback test of the desktop website, supply a local TURN server as `POCKETDIVE_TEST_TURN=127.0.0.1:PORT` and `POCKETDIVE_TEST_PASSWORD` for user `probe` to the browser harness only.
+
+Review [Cloudflare usage and pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) before enrolling more Macs. The current rate limiter is per function instance. Add durable quotas and a managed enrollment flow before offering metered access publicly.
+
+Both the menu host and the Mac voice bridge use the exact production origin in Host/webvoice.go. Development localhost is permitted only with the synthetic host. Update that allowlist, the app launch URL and the tests together when changing domains. See [the architecture comparison](../ARCHITECTURE.md).

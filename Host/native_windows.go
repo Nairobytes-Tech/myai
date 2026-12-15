@@ -9,7 +9,6 @@ import (
 	"image/jpeg"
 	"runtime"
 	"strings"
-	"unicode/utf16"
 	"unsafe"
 )
 
@@ -33,44 +32,6 @@ func capture() []byte {
 	var b bytes.Buffer
 	jpeg.Encode(&b, src, &jpeg.Options{Quality: 64})
 	return b.Bytes()
-}
-func input(e Event) bool {
-	if e.Op == "move" || e.Op == "click" {
-		r := screenshot.GetDisplayBounds(0)
-		ok, _, _ := user.NewProc("SetCursorPos").Call(uintptr(e.X*float64(r.Dx()-1)), uintptr(e.Y*float64(r.Dy()-1)))
-		if ok == 0 {
-			return false
-		}
-		if e.Op == "click" {
-			for _, n := range []uintptr{2, 4} {
-				user.NewProc("mouse_event").Call(n, 0, 0, 0, 0)
-			}
-		}
-		return true
-	}
-	type key struct {
-		Kind, Pad uint32
-		VK, Scan  uint16
-		Flags     uint32
-		Filler    [24]byte
-	}
-	var keys []key
-	switch e.Op {
-	case "type":
-		for _, v := range utf16.Encode([]rune(e.Text)) {
-			keys = append(keys, key{Kind: 1, Scan: v, Flags: 4}, key{Kind: 1, Scan: v, Flags: 6})
-		}
-	case "back", "enter":
-		n := uint16(8)
-		if e.Op == "enter" {
-			n = 13
-		}
-		keys = []key{{Kind: 1, VK: n}, {Kind: 1, VK: n, Flags: 2}}
-	default:
-		return false
-	}
-	n, _, _ := user.NewProc("SendInput").Call(uintptr(len(keys)), uintptr(unsafe.Pointer(&keys[0])), unsafe.Sizeof(keys[0]))
-	return n == uintptr(len(keys))
 }
 
 var mm = windows.NewLazySystemDLL("winmm.dll")
@@ -149,3 +110,6 @@ func play(b []byte) bool {
 	n, _, _ = mm.NewProc("waveOutWrite").Call(out, uintptr(unsafe.Pointer(&p.h)), unsafe.Sizeof(p.h))
 	return n == 0
 }
+
+func captureDisplay(_ uint32) []byte { return capture() }
+func cableAvailable() bool           { return false }

@@ -21,7 +21,7 @@ import Carbon
     guard ok == noErr else { return false }
     return RegisterEventHotKey(
       UInt32(kVK_Space), UInt32(controlKey | optionKey),
-      EventHotKeyID(signature: 0x524C_4159, id: 1), GetApplicationEventTarget(), 0, &hotkey)
+      EventHotKeyID(signature: 0x5044_4956, id: 1), GetApplicationEventTarget(), 0, &hotkey)
       == noErr
   }
   func attr(_ el: AXUIElement, _ key: String) -> CFTypeRef? {
@@ -76,7 +76,7 @@ import Carbon
     work = Task { [weak self] in
       guard let self else { return }
       guard AXIsProcessTrusted() else {
-        report?("Allow Relay full desktop control to use Skydive.")
+        report?("Allow Pocketdive in Accessibility to operate Skydive’s microphone button.")
         return
       }
       if remote {
@@ -86,7 +86,7 @@ import Carbon
         }
         guard !Task.isCancelled else { return }
         guard let cable = Inputs.cable, Inputs.current == cable else {
-          report?("Skydive stayed muted. Select BlackHole as input.")
+          report?("Skydive stayed muted. Turn on Switch microphone on Talk in Settings and try again.")
           return
         }
       }

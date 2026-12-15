@@ -1,0 +1,6 @@
+tests/
+test-results/
+.git/
+.env*
+*.log
+.cloudflare/

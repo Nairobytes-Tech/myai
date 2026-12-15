@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Pocketdive</title>
+  <welcome file="welcome.html"/>
+  <license file="LICENSE"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+  <volume-check>
+    <allowed-os-versions><os-version min="14.0"/></allowed-os-versions>
+  </volume-check>
+  <choices-outline>
+    <line choice="app"/>
+    <line choice="voice"/>
+  </choices-outline>
+  <choice id="app" title="Pocketdive" visible="false" start_selected="true">
+    <pkg-ref id="local.pocketdive.mac.installer"/>
+  </choice>
+  <choice id="voice" title="Phone microphone" visible="false" start_selected="true">
+    <pkg-ref id="audio.existential.BlackHole2ch"/>
+  </choice>
+  <pkg-ref id="local.pocketdive.mac.installer" version="0.4.0">#App.pkg</pkg-ref>
+  <pkg-ref id="audio.existential.BlackHole2ch" version="0.7.1" onConclusion="RequireRestart">#BlackHole.pkg</pkg-ref>
+</installer-gui-script>

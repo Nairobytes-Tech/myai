@@ -1,46 +1,35 @@
 import AVFoundation
 import SwiftUI
+import UIKit
 import VisionKit
 
-let lime = Color(red: 0.76, green: 0.97, blue: 0.43)
-let ink = Color(red: 0.055, green: 0.063, blue: 0.075)
+let ocean = Color(red: 0.32, green: 0.68, blue: 1)
+let ink = Color(red: 0.05, green: 0.098, blue: 0.17)
 let panel = Color.white.opacity(0.065)
 let args = CommandLine.arguments
-@main struct Relay: App {
+@main struct Pocketdive: App {
   var body: some Scene { WindowGroup { Home().preferredColorScheme(.dark) } }
 }
-struct Wallpaper: View {
-  var pc: Bool
+private let sky = Bundle.main.path(forResource: "sky", ofType: "webp")
+  .flatMap { UIImage(contentsOfFile: $0) }
+
+struct PocketdiveSky: View {
   var body: some View {
-    Canvas { c, s in
-      for i in 0..<13 {
-        let f = CGFloat(i) / 12
-        var p = Path()
-        p.move(to: CGPoint(x: 0, y: s.height * (f * 1.55 - 0.48)))
-        p.addCurve(
-          to: CGPoint(x: s.width, y: s.height * (f * 1.65 - 0.68)),
-          control1: CGPoint(x: s.width * 0.44, y: s.height * (f * 2 + 0.28)),
-          control2: CGPoint(x: s.width * 0.53, y: s.height * (f * 1.6 - 1)))
-        p.addLine(to: CGPoint(x: s.width, y: s.height))
-        p.addLine(to: CGPoint(x: 0, y: s.height))
-        let hue: Double = (pc ? 0.72 : 0.39) + Double(f) * 0.22
-        c.fill(
-          p,
-          with: .linearGradient(
-            Gradient(colors: [
-              Color(hue: hue, saturation: 0.74, brightness: 0.32),
-              Color(hue: hue - 0.04, saturation: 0.51, brightness: 1 - Double(f) * 0.42),
-              Color(hue: hue, saturation: 0.93, brightness: 0.29),
-            ]), startPoint: .zero, endPoint: CGPoint(x: s.width, y: s.height * 0.7)))
+    GeometryReader { proxy in
+      if let sky {
+        Image(uiImage: sky).resizable().scaledToFill()
+          .frame(width: proxy.size.width, height: proxy.size.height).clipped()
+      } else {
+        LinearGradient(colors: [.blue, .indigo], startPoint: .top, endPoint: .bottom)
       }
-    }.background(pc ? Color.indigo : Color.teal)
+    }
   }
 }
 struct Monitor: View {
   let i: Int
   var body: some View {
     VStack(spacing: 0) {
-      Wallpaper(pc: i == 1).frame(width: 82, height: 51).clipShape(.rect(cornerRadius: 4))
+      PocketdiveSky().frame(width: 82, height: 51).clipShape(.rect(cornerRadius: 4))
         .padding(3).background(.black, in: .rect(cornerRadius: 6)).overlay(
           RoundedRectangle(cornerRadius: 6).stroke(.gray))
       if i != 0 { Rectangle().fill(.gray).frame(width: 11, height: 7) }
@@ -63,7 +52,7 @@ struct Home: View {
       ink.ignoresSafeArea()
       if let p = link.selected { session(p) } else { devices }
       if privacy { ink.ignoresSafeArea() }
-    }.buttonStyle(.plain).tint(lime)
+    }.buttonStyle(.plain).tint(ocean)
       .onChange(of: phase) {
         privacy = phase != .active
         if phase != .active { link.mute() }
@@ -79,7 +68,7 @@ struct Home: View {
         }
       ) { pairing }
       .alert(
-        "Relay", isPresented: Binding(get: { !link.alert.isEmpty }, set: { _ in link.alert = "" })
+        "Pocketdive", isPresented: Binding(get: { !link.alert.isEmpty }, set: { _ in link.alert = "" })
       ) {
         Button("OK") { link.alert = "" }
       } message: {
@@ -115,7 +104,7 @@ struct Home: View {
         Button("Enter manually") { scan = false }
       } else {
         Text(
-          "Choose Pair iPhone in the Relay menu on your Mac, or use the invitation from your PC."
+          "On your Mac, choose iPhone app in Pocketdive, enable Private sharing, then choose Pair iPhone app. Use the same Wi-Fi or a private VPN."
         )
         .foregroundStyle(.secondary)
         if DataScannerViewController.isSupported {
@@ -146,11 +135,11 @@ struct Home: View {
             pair = false
           } label: {
             Text("Save computer").bold().frame(maxWidth: .infinity).padding().background(
-              lime, in: .capsule
+              ocean, in: .capsule
             ).foregroundStyle(ink)
           }
         } else if !code.isEmpty {
-          Text("Paste the full invitation starting with R1.").foregroundStyle(.orange)
+          Text("Use a private R1 invitation here. For a browser QR, scan it with your iPhone camera and open Safari.").foregroundStyle(.orange)
         }
         Spacer()
       }
@@ -158,18 +147,21 @@ struct Home: View {
   }
   var devices: some View {
     VStack(alignment: .leading, spacing: 0) {
+      ZStack(alignment: .leading) {
+        PocketdiveSky()
+        LinearGradient(colors: [ink.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
+        VStack(alignment: .leading, spacing: 5) {
+          Text("Pocketdive").font(.system(size: 27, weight: .bold, design: .rounded))
+          Text("Skydive in your pocket.").font(.footnote.weight(.medium))
+        }.foregroundStyle(.white).padding(18)
+      }.aspectRatio(2, contentMode: .fit).clipShape(.rect(cornerRadius: 22))
       HStack {
-        Image(systemName: "rectangle.connected.to.line.below").foregroundStyle(lime)
-        Text("Relay").bold()
+        Text("Computers").font(.title.bold()).tracking(-1)
         Spacer()
-        Button {
-          pair = true
-        } label: {
-          Image(systemName: "plus").bold().frame(width: 44, height: 44).background(
-            panel, in: .circle)
+        Button { pair = true } label: {
+          Image(systemName: "plus").bold().frame(width: 44, height: 44).background(panel, in: .circle)
         }.accessibilityLabel("Pair computer")
-      }.font(.title3)
-      Text("Computers").font(.system(size: 38, weight: .bold)).tracking(-1).padding(.top, 25)
+      }.padding(.top, 20)
       Text(
         link.list.isEmpty
           ? "No paired computers" : String(link.list.count) + " paired · Tap to connect"
@@ -181,9 +173,9 @@ struct Home: View {
               HStack(spacing: 6) {
                 Monitor(i: 0)
                 Monitor(i: 1)
-              }.padding(.top, 45)
+              }.padding(.top, 8)
               Text("Connect your first computer").font(.title3.bold())
-              Text("Pair a Mac or Windows PC to see its screen and send your voice.")
+              Text("Connect over Wi-Fi or a private VPN to see your computer and talk to it.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).padding(
                   .horizontal, 14)
             }.padding(.bottom, 20)
@@ -198,7 +190,7 @@ struct Home: View {
                   Text(p.name).font(.headline).lineLimit(2)
                   Text(p.os == "darwin" ? "macOS" : "Windows").font(.subheadline).foregroundStyle(
                     .secondary)
-                  Text(p.ip).font(.caption.monospacedDigit()).foregroundStyle(lime)
+                  Text(p.ip).font(.caption.monospacedDigit()).foregroundStyle(ocean)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").foregroundStyle(.secondary).font(
@@ -212,11 +204,11 @@ struct Home: View {
           } label: {
             Label("Pair a computer", systemImage: "plus.circle").font(.headline).frame(
               maxWidth: .infinity
-            ).padding().foregroundStyle(ink).background(lime, in: .capsule)
+            ).padding().foregroundStyle(ink).background(ocean, in: .capsule)
           }
         }.padding(.top, 12)
       }
-      Label("Private connection", systemImage: "lock.fill").font(.footnote).foregroundStyle(
+      Label("Private network · iPhone app", systemImage: "lock.fill").font(.footnote).foregroundStyle(
         .secondary
       ).frame(maxWidth: .infinity).padding()
     }.padding(.horizontal, 20).padding(.top, 10)
@@ -249,8 +241,8 @@ struct Home: View {
               .font(.system(size: 22, weight: .semibold))
               .foregroundStyle(link.speaking ? ink : Color.white)
               .frame(width: 56, height: 56)
-              .background(link.speaking ? lime : Color.black.opacity(0.72), in: Circle())
-              .overlay(Circle().stroke(link.speaking ? lime : .white.opacity(0.42)))
+              .background(link.speaking ? Color.mint : Color.black.opacity(0.72), in: Circle())
+              .overlay(Circle().stroke(link.speaking ? Color.mint : .white.opacity(0.42)))
           }.accessibilityLabel(link.speaking ? "Mute" : "Unmute")
             .keyboardShortcut(.space, modifiers: [.control, .option]).disabled(link.image == nil)
         }.padding(.horizontal, 28).padding(.bottom, 32).frame(

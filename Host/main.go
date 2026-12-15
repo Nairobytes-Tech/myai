@@ -68,7 +68,7 @@ func check(err error) {
 	}
 }
 func identity(demo, reset bool) Identity {
-	const service = "local.relay.host"
+	const service = "local.pocketdive.host"
 	var id Identity
 	if !demo && !reset {
 		s, e := keyring.Get(service, "identity")
@@ -82,7 +82,7 @@ func identity(demo, reset bool) Identity {
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	check(err)
-	cert := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Relay"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(5, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Pocketdive"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(5, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	id.Cert, err = x509.CreateCertificate(rand.Reader, cert, cert, key.Public(), key)
 	check(err)
 	id.Key, err = x509.MarshalECPrivateKey(key)
@@ -104,7 +104,22 @@ func main() {
 	reset := flag.Bool("reset", false, "Replace identity and revoke all phones")
 	demo := flag.Bool("demo", false, "Loopback simulator with synthetic frames and no desktop permissions")
 	flag.BoolVar(&panel, "panel", false, "Private menu bar pipe")
+	webVoice := flag.Bool("web-voice", false, "A single approved browser audio session on loopback")
+	viewOnly := flag.Bool("no-voice", false, "Allow screens and camera only")
+	pocket := flag.Bool("pocket", false, "One-time menu bar QR for Safari")
+	local := flag.Bool("local-pair", false, "Use the localhost signaling endpoint in demo mode only")
+	displays := flag.String("displays", "0", "Approved display IDs from the Mac menu")
 	flag.Parse()
+	if *pocket {
+		if runPocket(*demo, *local, *displays, *viewOnly) != nil {
+			emit("error", "pair")
+		}
+		return
+	}
+	if *webVoice {
+		check(runWebVoice(*demo))
+		return
+	}
 	if panel {
 		// The app owns this helper. Exit if its control pipe disappears.
 		go func() { io.Copy(io.Discard, os.Stdin); os.Exit(0) }()
@@ -143,7 +158,7 @@ func main() {
 			q, e := qr.New(invite, qr.Medium)
 			check(e)
 			fmt.Print(q.ToSmallString(true))
-			fmt.Println("Private invitation. Anyone with this code can control this computer until reset.")
+			fmt.Println("Private invitation. Anyone with this code can view the display and send voice until reset.")
 		}
 		if panel {
 			emit("ready", invite)
@@ -151,7 +166,7 @@ func main() {
 			fmt.Println(invite)
 		}
 	}
-	log.Println("Relay on", addr, "· Ctrl+C to stop")
+	log.Println("Pocketdive on", addr, "· Ctrl+C to stop")
 	srv := http.Server{Handler: &Host{token: id.Token, demo: *demo}, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
 	check(srv.Serve(ln))
 }
@@ -199,9 +214,8 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return c.WriteMessage(t, data)
 	}
 	fail := func(s string) { send(websocket.TextMessage, []byte(s)) }
-	var x, y float64 = 0.5, 0.5
-	// Keep screen capture off the input and microphone path.
-	frames := make(chan [2]float64, 1)
+	// Keep screen capture off the microphone path.
+	frames := make(chan struct{}, 1)
 	done := make(chan struct{})
 	joined := make(chan struct{})
 	defer func() { close(done); c.Close(); <-joined }()
@@ -212,7 +226,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-done:
 				return
-			case pos := <-frames:
+			case <-frames:
 				if d := time.Until(next); d > 0 {
 					time.Sleep(d)
 				}
@@ -232,7 +246,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 				var b []byte
 				if h.demo {
-					b = fake(pos[0], pos[1])
+					b = fake(0.5, 0.5)
 				} else {
 					b = capture()
 				}
@@ -272,17 +286,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				fail("Audio unavailable. Check your virtual cable.")
 			} else if panel && time.Since(meter) > 75*time.Millisecond {
 				meter = time.Now()
-				peak := 0
-				for i := 0; i < len(data); i += 2 {
-					v := int(int16(binary.LittleEndian.Uint16(data[i:])))
-					if v < 0 {
-						v = -v
-					}
-					if v > peak {
-						peak = v
-					}
-				}
-				emit("peak", peak)
+				emit("peak", audioPeak(data))
 			}
 			continue
 		}
@@ -290,8 +294,9 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(data, &v) != nil || !valid(v) {
 			return
 		}
-		// The menu bar host is view and voice only, even for older clients.
-		if panel && v.Op != "frame" && v.Op != "mic" && v.Op != "mute" {
+		// Apply the menu host’s view/voice allowlist to every entry point.
+		// Ignore well-formed legacy input without interrupting old viewers.
+		if v.Op != "frame" && v.Op != "mic" && v.Op != "mute" {
 			continue
 		}
 		if h.demo && v.Op != "frame" {
@@ -300,7 +305,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch v.Op {
 		case "frame":
 			select {
-			case frames <- [2]float64{x, y}:
+			case frames <- struct{}{}:
 			default:
 			}
 		case "mic":
@@ -311,14 +316,6 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			speaking = false
 			if !h.demo {
 				stopAudio()
-			}
-		default:
-			if v.Op == "move" || v.Op == "click" {
-				x, y = v.X, v.Y
-			}
-			if !h.demo && !input(v) {
-				emit("error", "access")
-				fail("Input blocked. Check desktop permissions.")
 			}
 		}
 	}
