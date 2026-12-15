@@ -1,4 +1,4 @@
-# Pocketdive 0.4.2 · Developer handoff
+# Pocketdive 0.4.3 · Developer handoff
 
 Start with the [Mac menu](README.md). The phone browser handles viewing, the camera and the microphone on iPhone. The menu app owns the WebRTC session, display list, floating camera and voice routing. The native iPhone viewer is optional. [Connection paths](ARCHITECTURE.md) explains the differences.
 
@@ -40,7 +40,7 @@ The default development signature is ad hoc. An updated binary can lose access e
 2. Allow **Screen Recording**. Reopen Pocketdive if macOS asks. On a Mac missing the virtual microphone, **View license** expands the original text. **Agree & Install** requests administrator approval for just that signed component. Save work before restarting. **Continue without voice** keeps viewing and the camera available.
 3. Allow **Accessibility** to sync Skydive’s microphone. This grants broad access. If the menu stalls on either grant, verify the corresponding Privacy & Security pane. For a stale beta entry, remove only Pocketdive from that pane with **−**, use **+** to select the current copy in Applications and turn it on. The two switches under **Settings → Advanced** default to on. One changes the Mac input while unmuted, the other syncs Skydive’s mic using English button labels and may press Control–Space to reveal Skydive. Leave **Open at login** off during development.
 4. With setup complete, click the menu icon, scan the code with the iPhone camera and tap the link. There is no desktop web step. Verify that the menu closes before capture, the main display appears and every connected display can be viewed. Verify a switch both ways. Test pinch, pan and double-tap without moving the Mac pointer.
-5. Check **Camera**, flip, hide, **Unmute**, **Mute** and **Close**. Check the Mac input, wait for Skydive to show Listening, then speak. The phone meter measures local sound and can move several seconds before Skydive opens the input. Verify restoration after mute, disconnect, screen lock and sleep. Check Skydive manually if its button cannot be found.
+5. Check **Camera**, flip, hide, **Unmute**, **Mute** and **Close**. Check the Mac input, wait for Skydive to show Listening, then speak. The phone meter measures local sound and can move several seconds before Skydive opens the input. Tap **Stop listening** while speaking, then repeat while muted. Confirm that the microphone stays off and the camera and display stay connected. Test a stop during startup. Verify input restoration after confirmed mute, disconnect, screen lock and sleep. Check Skydive manually if its button cannot be found.
 6. For the alternate desktop website or native iPhone client, end the current connection and use **Settings → Advanced**. Only one helper can run at a time. The [web guide](Web/README.md) explains browser approval. The native viewer uses **Use the private iPhone app** and its Sharing switch.
 
 ### Test cellular on an enrolled Mac
@@ -82,8 +82,9 @@ The native iPhone app is view-only for touch input. The Mac menu and standalone 
 | `Mac/PocketdiveMac.swift`, `Mac/Panel.swift` | SwiftUI menu bar, helper lifetime, QR rendering, status events, login and permissions. |
 | `Mac/MenuMark.swift`, `Mac/MenuPlacement.swift`, `Mac/SetupTest.swift` | Menu icon, screen bounds and simulated setup checks. |
 | `Mac/MicrophoneSetup.swift` | Optional local microphone consent, package and license integrity, system authorization and installation. |
+| `Host/pocket_voice.go`, `Host/pocket_voice_test.go` | Checks Mac feedback and matches acknowledgments to the active stop request. |
 | `Host/pocket.go`, `Host/pocket_pair.go`, `Web/src/pocket.ts`, `Mac/PhoneCamera.swift` | Menu pairing, WebRTC data channels, display frames, camera preview and microphone. |
-| `Mac/Listening.swift`, `Mac/Audio.swift` | Skydive button matching, global shortcut, Core Audio input selection and restoration. |
+| `Mac/Listening.swift`, `Mac/StopListening.swift`, `Mac/Audio.swift` | Skydive button matching, stop verification, global shortcut, Core Audio input selection and restoration. |
 | `Mac/build.sh`, `setup-mac.sh` | Compile, sign, package the host, and validate BlackHole. The helper exits when the parent pipe closes. |
 | `Web/` | Browser UI, encrypted pairing, WebRTC, display selection, microphone and camera. |
 | `Host/webvoice.go`, `Mac/VoiceTest.swift` | Loopback authentication, local consent, 24 kHz frames, mute and synthetic verification. |

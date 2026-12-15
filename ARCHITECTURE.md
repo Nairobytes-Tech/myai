@@ -34,6 +34,10 @@ The menu path uses two encrypted WebRTC data channels. The display stream uses J
 
 An AudioWorklet sends 20 ms of mono 24 kHz signed 16-bit PCM per message. The Mac routes it to the included BlackHole 2ch virtual microphone. With both advanced voice settings enabled, Pocketdive switches the default input and tries to operate Skydive’s voice button through Accessibility. Other apps using the Mac input may hear the phone. The automation relies on English button labels and the launcher shortcut. Check Listening, mute and the restored input.
 
+For a menu session with **Sync Skydive’s mic** enabled, the helper advertises stop support at pairing. The phone waits for the Mac to report Skydive’s active mic control before displaying **Skydive is listening**. The meter measures local audio separately.
+
+**Mute** and **Stop listening** stop browser capture and send a numbered stop request. The helper stops playback first. A retry can check Skydive while the phone remains muted. Only voice-enabled sessions that have sent audio can initiate the Mac check. The Mac cancels pending startup, presses only a known mute or cancel control and checks for a stable muted state. It defers switching back to the physical input if it cannot confirm. In that case, check Skydive and retry. The phone ignores stale results and displays a warning on timeout. These checks read the launcher controls and do not inspect speech or stop a running task.
+
 Touch gestures only affect the phone view. All hosts reject or ignore remote keyboard and pointer operations. Skydive can act on voice. Mac audio is not streamed back to the phone.
 
 ## Away from home

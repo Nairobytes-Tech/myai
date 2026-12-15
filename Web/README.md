@@ -21,7 +21,8 @@ npm run build
 mkdir -p ../.build
 (cd ../Host && go build -trimpath -o ../.build/pocketdive-host .)
 npm run test:menu
-WEBKIT=1 LAG=1 npm run test:menu
+WEBKIT=1 LAG=1 STOP_TIMEOUT=1 npm run test:menu
+NO_SYNC=1 npm run test:menu
 SCREEN_ONLY=1 npm run test:menu
 npm run test:voice
 MEDIA=1 HELPER=1 npm test
@@ -29,6 +30,8 @@ MEDIA=mac WEBKIT=1 HELPER=1 npm test
 MEDIA=1 DECLINE=1 npm test
 TAB=1 MEDIA=mac npm test
 ```
+
+Mac 0.4.3 and later can confirm Stop listening in the menu connection. The test harness simulates the Accessibility results over the helper pipe. It checks stopping, retry while muted, a stale reply, an unconfirmed stop and continued camera and screen delivery. Set `STOP_TIMEOUT=1` to drop one reply or `NO_SYNC=1` to test manual control.
 
 The menu harness launches a synthetic Go helper, decodes a QR in memory and checks the pixel pattern from two displays, camera flip and hide, audio, mute, disconnect and replay. It expects Vite at http://127.0.0.1:5173. Set PRODUCTION=1 on the menu test to use the production pairing service with synthetic media. WebKit runs in a phone-sized viewport with generated media. Set LAG=1 to simulate three missing-room responses after a fresh scan and check that the phone reuses its encrypted hello. Test a physical iPhone separately.
 
