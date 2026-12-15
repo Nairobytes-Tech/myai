@@ -17,7 +17,16 @@ struct Panel: View {
     ViewThatFits(in: .vertical) {
       menu.fixedSize(horizontal: false, vertical: true)
       ScrollView { menu }.frame(height: m.menuHeight)
-    }.frame(width: 358).frame(maxHeight: m.menuHeight).background(ink)
+    }.frame(width: 358).frame(maxHeight: m.menuHeight)
+      .fixedSize(horizontal: false, vertical: true).background(ink)
+      .onDisappear { pair = false; settings = false; advanced = false; terms = false; accessHelp = false }
+      .onChange(of: m.running) { _, _ in pair = false }
+      .task {
+        while !Task.isCancelled && !m.testMode {
+          do { try await Task.sleep(for: .seconds(1)) } catch { return }
+          if !settings && !m.ended && !m.readyForQR { m.checkSetup() }
+        }
+      }
   }
 
   private var menu: some View {
@@ -70,14 +79,6 @@ struct Panel: View {
       }.padding(19)
     }.frame(width: 358).background(ink).foregroundStyle(.white).preferredColorScheme(.dark)
       .toggleStyle(.switch).controlSize(.small).tint(blue)
-      .onDisappear { pair = false; settings = false; advanced = false; terms = false; accessHelp = false }
-      .onChange(of: m.running) { _, _ in pair = false }
-      .task {
-        while !Task.isCancelled && !m.testMode {
-          do { try await Task.sleep(for: .seconds(1)) } catch { return }
-          if !settings && !m.ended && !m.readyForQR { m.checkSetup() }
-        }
-      }
   }
 
   @ViewBuilder private var setup: some View {

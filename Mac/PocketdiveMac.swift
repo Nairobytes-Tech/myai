@@ -531,7 +531,6 @@ func makeCode(_ invitation: String) -> NSImage? {
   private weak var menuWindow: NSWindow?
   private var menuAnchor = CGRect.zero
   private var menuArea = CGRect.zero
-  private var launcher: CGRect?
   private var fitting = false
   func applicationDidFinishLaunching(_ n: Notification) {
     model.testMode = CommandLine.arguments.contains("--self-test")
@@ -617,6 +616,9 @@ func makeCode(_ invitation: String) -> NSImage? {
   func popoverDidShow(_ notification: Notification) {
     guard let window = pop.contentViewController?.view.window else { return }
     menuWindow = window
+    // Keep this transient menu under its button and above the floating
+    // Skydive launcher. Its transparent window margins do not affect layout.
+    window.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 4)
     for event in [NSWindow.didResizeNotification, NSWindow.didMoveNotification] {
       NotificationCenter.default.addObserver(self, selector: #selector(fitMenu), name: event, object: window)
     }
@@ -626,7 +628,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     guard !fitting, let window = menuWindow, !menuArea.isEmpty else { return }
     fitting = true
     defer { fitting = false }
-    let target = MenuPlacement.frame(size: window.frame.size, anchor: menuAnchor, visible: menuArea, avoid: launcher)
+    let target = MenuPlacement.frame(size: window.frame.size, anchor: menuAnchor, visible: menuArea)
     if window.frame != target { window.setFrame(target, display: true) }
   }
   @objc func stopBrowser() {
@@ -652,7 +654,6 @@ func makeCode(_ invitation: String) -> NSImage? {
     guard let b = item.button, let window = b.window, let screen = window.screen ?? NSScreen.main else { return }
     menuAnchor = window.convertToScreen(b.convert(b.bounds, to: nil))
     menuArea = screen.visibleFrame
-    launcher = MenuPlacement.launcher(on: screen)
     model.menuHeight = min(650, max(120, menuArea.height - 60))
     model.opened()
     pop.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
