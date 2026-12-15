@@ -4,11 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image/jpeg"
 	"io"
+	"math/big"
 	"os"
 	"strconv"
 	"strings"
@@ -37,7 +41,8 @@ func runPocket(demo, local bool, displays string, viewOnly, syncVoice bool) erro
 		ids = []uint32{1, 2}
 	}
 	voice := &pocketVoice{enabled: syncVoice && !viewOnly, updates: make(chan string, 8)}
-	ctx, cancel, armed := watchPanel(os.Stdin, voice)
+	approvals := make(chan string)
+	ctx, cancel, armed := watchPanel(os.Stdin, voice, approvals)
 	defer cancel()
 	room, qr := newPocketRoom(local)
 	// The first handshake is still short-lived. After approval the parent
@@ -83,7 +88,7 @@ func runPocket(demo, local bool, displays string, viewOnly, syncVoice bool) erro
 		// Until the first control packet acknowledges the new welcome, a
 		// disconnect may leave the phone holding the previous recovery key.
 		confirmed := func() { recovery.previous = nil }
-		err := connectPocket(ctx, room, qr, secret, onReady, confirmed, demo, viewOnly, ids, voice)
+		err := connectPocket(ctx, room, qr, secret, approvals, onReady, confirmed, demo, viewOnly, ids, voice)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -103,12 +108,22 @@ func runPocket(demo, local bool, displays string, viewOnly, syncVoice bool) erro
 
 // The lifetime belongs to the parent process. The visible acknowledgment
 // must still come from that process before the first frame can be requested.
-func watchPanel(parent io.Reader, voice *pocketVoice) (context.Context, context.CancelFunc, <-chan struct{}) {
+func watchPanel(parent io.Reader, voice *pocketVoice, approvals chan<- string) (context.Context, context.CancelFunc, <-chan struct{}) {
 	ctx, cancel := context.WithCancel(context.Background())
 	armed := make(chan struct{}, 1)
 	go func() {
 		in := bufio.NewScanner(parent)
 		for in.Scan() {
+			if digits, ok := strings.CutPrefix(in.Text(), "allow "); ok {
+				// Never retain an approval for a future attempt.
+				select {
+				case approvals <- digits:
+					continue
+				default:
+					cancel()
+					return
+				}
+			}
 			if in.Text() != "visible" {
 				if voice.accept(in.Text()) {
 					continue
@@ -128,7 +143,7 @@ func watchPanel(parent io.Reader, voice *pocketVoice) (context.Context, context.
 var transportLost = errors.New("connection interrupted")
 var errRejoin = errors.New("rejoin interrupted")
 
-func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, onReady func(context.Context) error, confirmed func(), demo, viewOnly bool, ids []uint32, voice *pocketVoice) error {
+func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, approvals <-chan string, onReady func(context.Context) error, confirmed func(), demo, viewOnly bool, ids []uint32, voice *pocketVoice) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var channel, pictures *webrtc.DataChannel
@@ -219,6 +234,12 @@ func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, 
 	case <-pairing.Done():
 		return failed
 	}
+	if qr != "" {
+		if err := verifyPhone(pairing, channel.SendText, approvals, packets, photos); err != nil {
+			_ = channel.SendText("ended")
+			return pairingFailed
+		}
+	}
 	if err := onReady(ctx); err != nil {
 		return err
 	}
@@ -242,6 +263,34 @@ func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, 
 		}
 	}
 	return err
+}
+
+// Only the connected phone receives this single-use number, inside DTLS.
+// The other half of the check must arrive through the local menu's pipe.
+// A new scan always needs this check. A rotating resume key is granted only
+// after both approval and the menu's separate "visible" acknowledgement.
+func verifyPhone(ctx context.Context, send func(string) error, approvals <-chan string,
+	packets <-chan webrtc.DataChannelMessage, photos <-chan []byte) error {
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		return pairingFailed
+	}
+	code := fmt.Sprintf("%06d", n.Int64())
+	if err := send(fmt.Sprintf("{\"type\":\"verify\",\"code\":\"%s\"}", code)); err != nil {
+		return pairingFailed
+	}
+	emit("verify", "phone")
+	select {
+	case entered := <-approvals:
+		if subtle.ConstantTimeCompare([]byte(entered), []byte(code)) == 1 && ctx.Err() == nil {
+			return nil
+		}
+	case <-packets: // Cancel, premature media or a remote approval attempt.
+	case <-photos:
+	case <-time.After(time.Minute):
+	case <-ctx.Done():
+	}
+	return pairingFailed
 }
 
 func sendPicture(dc *webrtc.DataChannel, id int, b []byte) error {

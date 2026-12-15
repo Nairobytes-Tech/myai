@@ -63,7 +63,7 @@ func TestLongSessionAndOfflineWait(t *testing.T) {
 		input, panel := io.Pipe()
 		defer input.Close()
 		defer panel.Close()
-		ctx, cancel, armed := watchPanel(input, &pocketVoice{})
+		ctx, cancel, armed := watchPanel(input, &pocketVoice{}, nil)
 		defer cancel()
 		_, _ = io.WriteString(panel, "visible\n")
 		<-armed

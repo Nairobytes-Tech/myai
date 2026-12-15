@@ -54,6 +54,8 @@ struct Panel: View {
           Text("Session closed").font(.title3.bold())
           if !m.notice.isEmpty { detail(m.notice) }
           action("New pairing code", "arrow.clockwise") { m.opened() }
+        } else if m.verifyingPhone {
+          verification
         } else if m.pocket {
           pairing
         } else {
@@ -142,12 +144,32 @@ struct Panel: View {
     }
   }
 
+  private var verification: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      heading("Check your phone", "lock.iphone")
+      detail("Enter the six digits on your own phone. Never use a code someone sent you.")
+      TextField("6-digit code", text: $m.phoneDigits)
+        .font(.system(size: 24, weight: .medium, design: .monospaced))
+        .multilineTextAlignment(.center).textFieldStyle(.roundedBorder)
+        .onChange(of: m.phoneDigits) { _, digits in
+          let cleaned = String(digits.filter { $0.isASCII && $0.isNumber }.prefix(6))
+          if digits != cleaned { m.phoneDigits = cleaned }
+        }
+      detail(m.viewOnly ? "This phone can see all displays and show its camera on your Mac." :
+        "This phone can see all displays, show its camera and give Skydive voice commands.")
+      action("Connect my phone", "checkmark.shield") { m.approvePhone() }
+        .disabled(!m.canApprove).opacity(m.canApprove ? 1 : 0.5)
+      Button("Decline") { m.stop(); m.ended = true }
+        .buttonStyle(.plain).foregroundStyle(blue).frame(maxWidth: .infinity)
+    }
+  }
+
   private var pairing: some View {
     VStack(spacing: 11) {
       Text(m.pairing ? "Connecting…" : "Scan with your iPhone camera").font(.system(size: 18, weight: .semibold))
       if let qr = m.qr {
         code(qr)
-        detail("Tap the link that appears in Camera. Keep this code private. Anyone who scans it can see your screens.")
+        detail("Tap the link in Camera. You’ll enter the six digits from your phone here. Keep this code private.")
         Button { m.startPocket() } label: {
           Label("New code", systemImage: "arrow.clockwise")
         }.buttonStyle(.plain).foregroundStyle(blue)

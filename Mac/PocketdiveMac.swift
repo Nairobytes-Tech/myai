@@ -47,6 +47,9 @@ func makeCode(_ invitation: String) -> NSImage? {
   @Published var browser = false
   @Published var pocket = false
   @Published var pairing = false
+  @Published var verifyingPhone = false
+  @Published var phoneDigits = ""
+  private var submitted = false
   @Published var recovering = false
   private var activeSession: NSObjectProtocol?
   @Published var privateMode = false
@@ -137,6 +140,19 @@ func makeCode(_ invitation: String) -> NSImage? {
       ended = false
       startPocket()
     }
+  }
+  var canApprove: Bool {
+    pocket && popoverOpen && verifyingPhone && !connected && !submitted
+      && phoneDigits.utf8.count == 6 && phoneDigits.utf8.allSatisfy { (48...57).contains($0) }
+  }
+  func approvePhone() {
+    guard canApprove, let input else { return }
+    let answer = Data("allow \(phoneDigits)\n".utf8)
+    phoneDigits = ""
+    submitted = true
+    verifyingPhone = false
+    do { try input.fileHandleForWriting.write(contentsOf: answer) }
+    catch { stop() }
   }
   func dismissed() {
     popoverOpen = false
@@ -283,6 +299,9 @@ func makeCode(_ invitation: String) -> NSImage? {
     rotate?.cancel()
     rotate = nil
     pairing = false
+    verifyingPhone = false
+    phoneDigits = ""
+    submitted = false
     let graceful = pocket && connected
     pocket = false
     let p = child
@@ -308,7 +327,6 @@ func makeCode(_ invitation: String) -> NSImage? {
   func share(_ on: Bool) {
     notice = ""
     guard on else {
-      UserDefaults.standard.set(false, forKey: "resumeSharing")
       stop()
       return
     }
@@ -339,6 +357,9 @@ func makeCode(_ invitation: String) -> NSImage? {
         guard let self, self.child === task else { return }
         if self.pocket {
           let joined = self.connected
+          if !joined && (self.submitted || self.verifyingPhone) {
+            self.notice = "The code didn’t match or pairing expired. Scan a new code to try again."
+          }
           self.stop()
           self.ended = true
           if !joined && self.notice.isEmpty { self.notice = "Couldn’t pair. Check your connection and try again." }
@@ -391,6 +412,12 @@ func makeCode(_ invitation: String) -> NSImage? {
         guard !Task.isCancelled, let self, self.pocket, !self.connected, !self.pairing else { return }
         self.startPocket()
       }
+    case "verify":
+      guard pocket, popoverOpen, !connected, !submitted, !verifyingPhone, value == "phone"
+      else { stop(); return }
+      qr = nil
+      pairing = true
+      verifyingPhone = true
     case "recovering":
       guard pocket, connected else { return }
       recovering = value == "1"
@@ -419,7 +446,6 @@ func makeCode(_ invitation: String) -> NSImage? {
     case "ready":
       guard !browser else { return }
       qr = makeCode(value)
-      if !testMode { UserDefaults.standard.set(true, forKey: "resumeSharing") }
       running = true
       updateIcon?()
       if !testMode && !CGPreflightScreenCaptureAccess() {
@@ -431,7 +457,7 @@ func makeCode(_ invitation: String) -> NSImage? {
         clearSession()
       } else {
         if pocket {
-          guard popoverOpen, value == "pocket" else { stop(); return }
+          guard popoverOpen, submitted, value == "pocket" else { stop(); return }
           connected = true
           qr = nil
           pairing = false
@@ -627,11 +653,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(stopBrowser), name: Notification.Name("com.apple.screenIsLocked"), object: nil)
 
-    if (model.login || CommandLine.arguments.contains("--resume"))
-      && UserDefaults.standard.bool(forKey: "resumeSharing")
-    {
-      model.share(true)
-    } else if !model.browser {
+    // Open at login never starts an unattended private listener.
+    if !model.browser {
       // The status button may not have a screen until the next AppKit pass.
       DispatchQueue.main.async { [weak self] in
         guard let self, !self.pop.isShown, self.model.child == nil else { return }
@@ -667,7 +690,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   }
   @objc func stopBrowser() {
     model.cancelPermissionWait()
-    if model.browser || model.pocket { model.stop() }
+    if model.child != nil { model.stop() }
     pop.performClose(nil)
   }
   func application(_ app: NSApplication, open urls: [URL]) {

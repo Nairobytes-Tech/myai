@@ -33,6 +33,7 @@ const args = [
 const host = spawn(process.env.POCKETDIVE_TEST_HOST || "../.build/pocketdive-host", args)
 let invite = "",
   joined = false,
+  checks = 0,
   audio = false,
   peak = 0,
   photos = 0,
@@ -49,6 +50,7 @@ events.on("line", (line) => {
     paths.push(line.slice(5))
     console.log("Selected", line)
   }
+  if (line === "verify phone") checks++
   if (line === "session pocket") {
     joined = true
     host.stdin.write("visible\n")
@@ -81,8 +83,8 @@ events.on("line", (line) => {
 })
 host.stdin.on("error", () => {})
 host.on("error", () => console.error("Build the demo host first"))
-const until = async (fn, label) => {
-  for (let i = 0; i < 220; i++) {
+const until = async (fn, label, ms = 15400) => {
+  for (let i = 0; i * 70 < ms; i++) {
     if (fn()) return
     await wait(70)
   }
@@ -169,6 +171,30 @@ try {
     })
   }
   await page.goto(scan)
+  if (!process.env.LEGACY) {
+    await page.locator(".digits").waitFor()
+    await until(() => checks === 1, "local approval requested")
+    const code = (await page.locator(".digits").innerText()).replace(/\s/g, "")
+    assert(/^\d{6}$/.test(code))
+    assert(!joined && !audio && !photos && !peak)
+    assert(!(await page.locator(".screenVideo").count()))
+    assert(await page.evaluate(() => !location.hash && !sessionStorage.getItem("pocketdive.rejoin.v1")))
+    if (process.env.REJECT) {
+      if (process.env.REJECT === "cancel") await button("Cancel").click()
+      else if (process.env.REJECT === "mac") host.stdin.end()
+      else if (process.env.REJECT !== "expire")
+        host.stdin.write("allow " + ((+code + 1) % 1000000).toString().padStart(6, "0") + "\n")
+      await until(() => host.exitCode !== null || host.signalCode !== null, "host refused pairing", 70000)
+      assert(!joined && !audio && !photos && !peak && checks === 1)
+      assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
+      console.log("PASS unapproved connection refused without media or rejoin access")
+      process.exitCode = 0
+      await browser.close()
+      process.exit(0)
+    }
+    host.stdin.write("allow " + code + "\n")
+    console.log("PASS phone code required before media and rejoin access")
+  }
   // The synthetic desktops have identical dimensions and different white
   // markers. Check the received pixels so a frozen first display cannot pass.
   const seeDisplay = (second) =>
@@ -193,7 +219,7 @@ try {
     console.log("PASS paired after three temporary missing-room responses with one QR")
   }
   assert.equal(await page.evaluate(() => location.hash), "")
-  console.log("PASS scan to screen without a Mac browser or second prompt", useWebkit ? "WebKit" : "Chromium")
+  console.log("PASS scan to screen after local approval", useWebkit ? "WebKit" : "Chromium")
   await button("Screen 2").click()
   await seeDisplay(true)
   await button("Screen 1").click()
@@ -466,6 +492,7 @@ try {
   }
   if (!process.env.END_OFFLINE) await button("Close").click()
   await until(() => ended, "session end")
+  if (!process.env.LEGACY) assert.equal(checks, 1)
   assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
   if (process.env.LAG) console.log("PASS delayed Close ended the Mac session")
   await page.goto(scan)

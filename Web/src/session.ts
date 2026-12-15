@@ -101,6 +101,12 @@ export class Session {
   }
   private receiver() {
     return new Pocket(
+      (code) => {
+        if (this.closed || this.state.phase !== "connecting") return
+        clearTimeout(this.wait)
+        this.wait = window.setTimeout(() => this.end("Pairing expired. Scan a new code on your Mac."), 61000)
+        this.patch({ code, phase: "check" })
+      },
       (count, voice, resume, rejoin) => {
         if (this.closed) return
         clearTimeout(this.wait)
@@ -108,6 +114,7 @@ export class Session {
         if (rejoin) this.grant(resume)
         else this.legacyKey = isSecret(resume) ? resume : ""
         this.patch({
+          code: "",
           route: voice ? "Voice ready" : "",
           screen: Array.from({ length: count }, (_, i) => ({ mid: String(i), label: "Screen " + (i + 1) })),
         })

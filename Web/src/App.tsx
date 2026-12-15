@@ -148,7 +148,7 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
             <ol className="steps">
               <li>
                 <strong>Scan the code on your Mac.</strong> Point your phone’s camera at the code and tap the
-                link. Check that the numbers match, then approve on your Mac.
+                link. Follow the check on your Mac before sharing.
               </li>
               <li>
                 <strong>Choose what to share.</strong> Add each display, window or tab separately. Keep the
@@ -206,7 +206,7 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
           <>
             <p>
               {native
-                ? "Your Mac granted one connection to the phone that scanned its private code. End the session in the Pocketdive menu or tap Close here."
+                ? "Keep the QR and six digits private. Use Pocketdive 0.5 or later to require approval on your Mac. End the session in the Mac menu or tap Close here."
                 : "Each browser code expires after five minutes. Compare the numbers on both devices before approving. Keep the code private."}
             </p>
             <p>
@@ -289,11 +289,13 @@ function Match({ s, link }: { s: State; link: Session }) {
       <div className="badge">
         <ShieldCheck />
       </div>
-      <h2>{s.phone ? "Check your Mac" : "Is this your phone?"}</h2>
+      <h2>{native ? "Enter this on your Mac" : s.phone ? "Check your Mac" : "Is this your phone?"}</h2>
       <p>
-        {s.phone
-          ? "Compare these numbers and approve the connection on your Mac."
-          : "Approve only if these six digits match the ones on your phone."}
+        {native
+          ? "Type these six digits in the Pocketdive menu on your own Mac. Never send them to anyone."
+          : s.phone
+            ? "Compare these numbers and approve the connection on your Mac."
+            : "Approve only if these six digits match the ones on your phone."}
       </p>
       <div className="digits">
         {s.code.slice(0, 3)} {s.code.slice(3)}
