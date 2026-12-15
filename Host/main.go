@@ -104,7 +104,12 @@ func main() {
 	reset := flag.Bool("reset", false, "Replace identity and revoke all phones")
 	demo := flag.Bool("demo", false, "Loopback simulator with synthetic frames and no desktop permissions")
 	flag.BoolVar(&panel, "panel", false, "Private menu bar pipe")
+	webVoice := flag.Bool("web-voice", false, "A single approved browser audio session on loopback")
 	flag.Parse()
+	if *webVoice {
+		check(runWebVoice(*demo))
+		return
+	}
 	if panel {
 		// The app owns this helper. Exit if its control pipe disappears.
 		go func() { io.Copy(io.Discard, os.Stdin); os.Exit(0) }()
@@ -272,17 +277,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				fail("Audio unavailable. Check your virtual cable.")
 			} else if panel && time.Since(meter) > 75*time.Millisecond {
 				meter = time.Now()
-				peak := 0
-				for i := 0; i < len(data); i += 2 {
-					v := int(int16(binary.LittleEndian.Uint16(data[i:])))
-					if v < 0 {
-						v = -v
-					}
-					if v > peak {
-						peak = v
-					}
-				}
-				emit("peak", peak)
+				emit("peak", audioPeak(data))
 			}
 			continue
 		}
