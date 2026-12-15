@@ -46,6 +46,12 @@ Use **Close** on the phone or **End session** on the Mac when finished. The phon
 
 [Connection paths and limits](ARCHITECTURE.md) · [Developer handoff](HANDOFF.md) · [Web development and deployment](Web/README.md)
 
+## License
+
+Pocketdive is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). It comes without warranty. If you distribute a build, include the license, retain notices and provide the corresponding source under the GPL.
+
+The [host notices](ThirdParty.txt) and [web notices](Web/public/third-party.txt) cover third-party dependencies under their respective licenses. The optional [BlackHole driver](https://github.com/ExistentialAudio/BlackHole#license) is a separate download from its publisher. The app asks before installing it. A source checkout needs no Cloudflare credentials for local development.
+
 ## Contribute
 
 [Contribution guide](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [Release checklist](RELEASING.md) · [Host notices](ThirdParty.txt) · [Web notices](Web/public/third-party.txt)

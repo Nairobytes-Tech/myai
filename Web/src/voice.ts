@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { token } from "./pair"
 
 export type VoiceStatus = "off" | "opening" | "confirm" | "ready" | "missing" | "audio-error"

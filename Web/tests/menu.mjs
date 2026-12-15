@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { chromium, webkit } from "playwright"
 import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"

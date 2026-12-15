@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
 set -eu
 cd "$(dirname "$0")"
 if [[ ! -x ./PocketdiveHost-Mac ]]; then (cd Host && go build -trimpath -o ../PocketdiveHost-Mac .); fi

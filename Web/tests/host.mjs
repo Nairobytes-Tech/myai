@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"
 import { setTimeout as wait } from "node:timers/promises"

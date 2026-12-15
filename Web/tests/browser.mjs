@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { startDemo } from "./host.mjs"
 import { chromium, webkit } from "playwright"
 import assert from "node:assert/strict"
