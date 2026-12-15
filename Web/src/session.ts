@@ -54,6 +54,7 @@ export class Session {
   private previous?: Recovery
   private retry?: Reconnect
   private attempting = false
+  private saved = false
   private epoch = 0
   private sharing: RTCRtpTransceiver[] = []
   display = ""
@@ -80,6 +81,7 @@ export class Session {
     if (returning) {
       this.recovery = new Recovery(returning.key)
       this.display = returning.display
+      this.saved = true
     }
     document.addEventListener("visibilitychange", this.visibility)
     window.addEventListener("online", this.online)
@@ -88,7 +90,8 @@ export class Session {
   }
   selectDisplay(label: string) {
     this.display = label
-    if (this.phone && this.recovery) save({ key: this.recovery.secret, menu: !!this.pocket, display: label })
+    if (this.phone && this.recovery)
+      this.saved = save({ key: this.recovery.secret, menu: !!this.pocket, display: label })
   }
   private grant(key: unknown) {
     if (!isSecret(key)) return
@@ -251,7 +254,7 @@ export class Session {
   private exit = () => {
     // A reload, back-forward cache or browser discard can tear down the
     // document without ending the user's grant. Explicit Close always ends it.
-    if (this.phone && this.recovery) {
+    if (this.phone && this.recovery && this.saved) {
       this.closed = true
       this.retry?.stop()
       this.detach()
@@ -383,6 +386,7 @@ export class Session {
       this.ready()
     } catch (e) {
       if (!current()) return
+      if (this.state.phase === "live") return
       if (recovering && this.retry) return this.interrupted()
       this.end(
         e instanceof Error && e.name === "Error"
@@ -515,7 +519,8 @@ export class Session {
       } else if (msg.type === "add" && msg.offer.type === "offer") {
         await pc.setRemoteDescription(msg.offer)
         await pc.setLocalDescription(await pc.createAnswer())
-        this.send({ type: "answer", answer: pc.localDescription })
+        if (pc === this.pc && this.state.phase === "live")
+          this.send({ type: "answer", answer: pc.localDescription })
       } else if (msg.type === "route") {
         this.patch({ route: String(msg.route).slice(0, 80) })
       }
@@ -537,6 +542,7 @@ export class Session {
       }
     } else if (msg.type === "answer" && this.negotiating && msg.answer.type === "answer") {
       await pc.setRemoteDescription(msg.answer)
+      if (pc !== this.pc || this.state.phase !== "live") return
       this.negotiating = false
       this.patch({ busy: "" })
       this.publishScreens()
@@ -551,6 +557,8 @@ export class Session {
   }
   share = async () => {
     if (this.phone || this.state.phase !== "live" || this.state.busy) return
+    const epoch = this.epoch
+    const pc = this.pc
     this.patch({ busy: "share", alert: "" })
     let track: MediaStreamTrack | undefined
     try {
@@ -561,20 +569,24 @@ export class Session {
         audio: false,
       })
       track = stream.getVideoTracks()[0]
-      if (this.closed) {
+      if (epoch !== this.epoch) {
         track.stop()
         return
       }
       track.contentHint = "detail"
-      const nt = this.pc
+      const nt = pc
         .getTransceivers()
         .slice(2)
         .find((t) => !t.sender.track)
-      const trans = nt || this.pc.addTransceiver(track, { direction: "sendonly" })
+      const trans = nt || pc.addTransceiver(track, { direction: "sendonly" })
       if (nt) await trans.sender.replaceTrack(track)
       else {
         this.negotiating = true
-        await this.pc.setLocalDescription(await this.pc.createOffer())
+        await pc.setLocalDescription(await pc.createOffer())
+      }
+      if (epoch !== this.epoch) {
+        track.stop()
+        return
       }
       const mid = trans.mid!
       const surface = track.getSettings().displaySurface
@@ -586,6 +598,7 @@ export class Session {
       else this.publishScreens()
     } catch (e) {
       stopped(track)
+      if (epoch !== this.epoch) return
       if (this.negotiating) {
         this.end("Couldn’t add this screen. Pair again to try another.")
         return
@@ -596,7 +609,7 @@ export class Session {
           "Screen sharing was canceled or blocked. Check Screen Recording access on your Mac and try again.",
         )
     } finally {
-      if (!this.negotiating) this.patch({ busy: "" })
+      if (epoch === this.epoch && !this.negotiating) this.patch({ busy: "" })
     }
   }
   unshare = (mid: string) => {
@@ -648,16 +661,14 @@ export class Session {
         prev.stop()
         stopNative()
         await sender?.replaceTrack(null)
+        if (version !== this.mediaVersion) return
         this.patch({ [kind]: undefined })
         this.announce()
         if (!flip) return
         this.camFacing = this.camFacing === "environment" ? "user" : "environment"
       }
       if (direct && kind === "microphone") await direct.prepareMic()
-      if (this.closed || version !== this.mediaVersion) {
-        stopNative()
-        return
-      }
+      if (this.closed || version !== this.mediaVersion) return
       const stream = await navigator.mediaDevices.getUserMedia(
         kind === "camera"
           ? {
@@ -694,11 +705,12 @@ export class Session {
       this.patch({ [kind]: track })
       this.announce()
     } catch {
-      stopNative()
       stopped(track)
+      if (version !== this.mediaVersion) return
+      stopNative()
       this.warn("Couldn’t start the " + kind + ". Check browser permissions, then try again.")
     } finally {
-      this.patch({ busy: "" })
+      if (version === this.mediaVersion) this.patch({ busy: "" })
     }
   }
   private route(route: string) {

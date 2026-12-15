@@ -19,8 +19,10 @@ export function save(grant?: Grant) {
   try {
     if (grant) sessionStorage.setItem(slot, JSON.stringify(grant))
     else sessionStorage.removeItem(slot)
+    return true
   } catch {
     // Do not fall back to a persistent or shared store.
+    return false
   }
 }
 

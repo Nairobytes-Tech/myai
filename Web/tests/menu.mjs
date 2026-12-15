@@ -356,6 +356,17 @@ try {
     console.log("PASS recovered without a new QR, camera and mic remained off, screen and speech resumed")
   }
   if (process.env.REJOIN) {
+    let failures = 0
+    if (process.env.FLAKY)
+      await page.route("**/api/pair", async (route) => {
+        const body = route.request().postDataJSON()
+        if (body.action === "resume" && body.slot === "wake" && failures < 2) {
+          failures++
+          await route.fulfill({ status: 503, json: {} })
+          return
+        }
+        await route.continue()
+      })
     await button("Screen 2").click()
     await seeDisplay(true)
     const mediaOff = async () => {
@@ -403,6 +414,7 @@ try {
     await background(false)
     await seeDisplay(true)
     await mediaOff()
+    if (process.env.FLAKY) assert.equal(failures, 2)
     const next = await remember()
     assert(next && key !== next, "expected a fresh recovery key")
     console.log("PASS phone returned to Screen 2 after", gap, "seconds without another scan")
@@ -415,6 +427,28 @@ try {
   }
   if (moveToTURN) assert.equal(paths[1], "turn")
   if (forced) assert(paths.length > 0 && paths.every((p) => p === "turn"))
+  if (process.env.END_OFFLINE) {
+    // No channel is available for "bye". Exercise both directions of
+    // authenticated revocation without allowing a new transport to start.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { get: () => true, configurable: true })
+      document.dispatchEvent(new Event("visibilitychange"))
+      window.testPeer.close()
+    })
+    await page.getByText("Reconnecting…", { exact: true }).waitFor()
+    await until(() => recovering, "waiting for phone")
+    if (process.env.END_OFFLINE === "mac") {
+      host.stdin.end()
+      await until(() => ended, "Mac ended")
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { get: () => false, configurable: true })
+        document.dispatchEvent(new Event("visibilitychange"))
+      })
+      await page.getByText("Session closed").waitFor()
+    } else await button("Close").click()
+    await until(() => ended, "revocation while disconnected")
+    console.log("PASS", process.env.END_OFFLINE, "ended a session with no live transport")
+  }
   if (process.env.LAG) {
     // An explicit Close must reach the Mac before either channel is torn down.
     await page.evaluate(() => {
@@ -430,7 +464,7 @@ try {
       }
     })
   }
-  await button("Close").click()
+  if (!process.env.END_OFFLINE) await button("Close").click()
   await until(() => ended, "session end")
   assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
   if (process.env.LAG) console.log("PASS delayed Close ended the Mac session")
