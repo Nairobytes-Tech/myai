@@ -302,6 +302,44 @@ try {
       await phone.getByText("Talk to Skydive", { exact: true }).waitFor()
       assert(!helper.events.includes("voice 1"))
     }
+    if (process.env.REJOIN) {
+      if (!liveTab) {
+        await button(phone, "Camera").click()
+        await actualVideo(mac, ".stage video")
+        await button(phone, "Unmute").click()
+        await mac.getByText("Mic on", { exact: true }).waitFor()
+        if (helper) await helper.until((e) => e.includes("voice 1"))
+      }
+      await phone.context().setOffline(true)
+      await phone.evaluate(() => window.pctest.close())
+      await mac.getByText("Reconnecting…", { exact: true }).waitFor()
+      if (helper) await helper.until((e) => e.includes("voice 0"))
+      await phone.context().setOffline(false)
+      for (const attempt of ["interruption", "reload"]) {
+        if (attempt === "reload") await phone.reload()
+        await actualVideo(phone, ".screenVideo video")
+        await mac.getByText("Phone connected", { exact: true }).waitFor()
+        assert.equal(await button(phone, liveTab ? "Tab 2" : "Screen 2").getAttribute("aria-pressed"), "true")
+        assert.equal(await button(phone, "Camera").getAttribute("aria-pressed"), "false")
+        assert.equal(await button(phone, "Unmute").getAttribute("aria-pressed"), "false")
+        if (!liveTab)
+          assert(
+            await mac.evaluate(
+              () => window.shares.length === 2 && window.shares.every((t) => t.readyState === "live"),
+            ),
+          )
+        if (helper) await button(mac, "Disconnect voice").waitFor()
+        console.log(
+          "PASS",
+          attempt,
+          "kept both approved shares, restored selected screen with mic and camera off",
+        )
+      }
+      if (helper) {
+        assert.equal(helper.events.filter((x) => x === "session browser").length, 1)
+        helper.events.splice(0)
+      }
+    }
     if (!liveTab) {
       if (web)
         console.log(
@@ -377,6 +415,7 @@ try {
     await actualVideo(phone, ".screenVideo video")
     await button(phone, "Close").click()
     await mac.getByText("Session closed").waitFor()
+    assert(await phone.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
     if (!liveTab) assert(await mac.evaluate(() => window.shares.every((t) => t.readyState === "ended")))
     console.log("PASS screen removal, re-add, disconnection and track cleanup")
   }

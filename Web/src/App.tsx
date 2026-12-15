@@ -19,10 +19,13 @@ import {
 } from "lucide-react"
 import { Session, type State } from "./session"
 import { Mac, Phone } from "./Live"
+import { restore, save } from "./reconnect"
 
 const params = new URLSearchParams(location.hash.slice(1))
-const native = params.has("pocket")
+const returning = location.hash ? undefined : restore()
+const native = params.has("pocket") || !!returning?.menu
 const secret = params.get("pocket") ?? params.get("join")
+if (params.has("pocket") || params.has("join")) save()
 if (location.hash) history.replaceState(null, "", location.pathname)
 params.delete("join")
 params.delete("pocket")
@@ -113,8 +116,8 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
               </li>
             </ol>
             <p className="tip">
-              Switching to cellular? Keep this tab open and your Mac awake and unlocked. Pocketdive can
-              reconnect for two minutes. Tap Unmute to talk again.
+              Keep this tab open and your Mac awake and unlocked. If you switch apps or lose service, return
+              here to reconnect. Tap Unmute to talk again.
             </p>
             <button className="listlink" onClick={() => show("privacy")}>
               <ShieldCheck />
@@ -216,6 +219,12 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
               see what’s on your Mac. Only approve your own phone. End the session to stop sharing and check
               that Skydive is muted.
             </p>
+            {(secret || returning) && (
+              <p>
+                To reconnect after a refresh, this tab keeps a temporary key. Use Close to forget it. Your mic
+                and camera stay off until you turn them on again.
+              </p>
+            )}
             <small>Pocketdive is an independent tool. It isn’t affiliated with OpenAI.</small>
           </>
         )}
@@ -307,8 +316,8 @@ function Match({ s, link }: { s: State; link: Session }) {
 }
 export default function App() {
   const [panel, show] = useState<Panel>()
-  const [isGuest, setGuest] = useState(smallDevice && !secret)
-  const [link, setLink] = useState(() => new Session(secret !== null, native))
+  const [isGuest, setGuest] = useState(smallDevice && !secret && !returning)
+  const [link, setLink] = useState(() => new Session(secret !== null || !!returning, native, returning))
   const s = useSyncExternalStore(link.subscribe, link.get)
   useEffect(() => {
     if (!isGuest) void link.start(secret ?? undefined)
@@ -403,7 +412,9 @@ export default function App() {
                 <h2>{s.phase === "reconnecting" ? "Reconnecting…" : "Connecting…"}</h2>
                 <p>
                   {s.phase === "reconnecting"
-                    ? "Keep this page open. Your mic and camera are off while we reconnect."
+                    ? s.phone
+                      ? "Keep this tab open. Your mic and camera are off. We’ll reconnect automatically."
+                      : "Return to the same tab on your phone. Your screens will reconnect automatically."
                     : native
                       ? "Keep the Pocketdive menu open on your Mac."
                       : "Keep both devices on this page."}
@@ -412,8 +423,11 @@ export default function App() {
                   <LoaderCircle className="spin" />
                   {s.phase === "reconnecting" ? "Waiting for a connection" : "Creating a private connection"}
                 </div>
-                <button className="minor" onClick={() => link.end("Pairing canceled.")}>
-                  {s.phase === "reconnecting" ? "Close" : "Cancel"}
+                <button
+                  className="minor"
+                  onClick={() => (s.phase === "reconnecting" ? link.end() : link.end("Pairing canceled."))}
+                >
+                  {s.phase === "reconnecting" ? (s.phone ? "Close" : "End session") : "Cancel"}
                 </button>
               </div>
             )}

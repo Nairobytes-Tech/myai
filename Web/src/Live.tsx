@@ -384,7 +384,7 @@ function View({ item, link }: { item: Screen; link: LiveProps["link"] }) {
 }
 export function Phone(props: LiveProps) {
   const { s, link, show } = props
-  const [mid, select] = useState("")
+  const [selected, select] = useState(link.display)
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -418,7 +418,7 @@ export function Phone(props: LiveProps) {
                 : s.route
                   ? "Talk to Skydive"
                   : "Set up voice on Mac"
-  const item = s.screen.find((s) => s.mid === mid) || s.screen[0]
+  const item = s.screen.find((s) => s.label === selected) || s.screen[0]
   return (
     <main className="phone">
       <header>
@@ -444,7 +444,10 @@ export function Phone(props: LiveProps) {
               key={scr.mid}
               aria-pressed={scr === item}
               className={scr === item ? "active" : ""}
-              onClick={() => select(scr.mid)}
+              onClick={() => {
+                link.selectDisplay(scr.label)
+                select(scr.label)
+              }}
             >
               <Monitor size={16} />
               {scr.label}

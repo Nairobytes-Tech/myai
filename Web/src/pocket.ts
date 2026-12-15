@@ -17,13 +17,14 @@ export class Pocket {
   private length = 0
   private heartbeat?: number
   private lastPong = 0
+  private lastFrame = 0
   private ctx?: AudioContext
   private mic?: AudioWorkletNode
   private cameraTimer?: number
   private source?: HTMLVideoElement
   private closed = false
   constructor(
-    private welcome: (count: number, voice: boolean, resume?: string) => void,
+    private welcome: (count: number, voice: boolean, resume?: string, rejoin?: boolean) => void,
     private warn: (text: string) => void,
     private end: () => void,
     private lost: () => void,
@@ -72,12 +73,15 @@ export class Pocket {
             this.live = true
             this.lastPong = Date.now()
             this.heartbeat = window.setInterval(() => {
-              if (Date.now() - this.lastPong > 15000) this.lost()
-              else this.send("ping")
+              if (Date.now() - this.lastPong > 15000) return this.lost()
+              this.send("ping")
+              // A dropped image load event must not freeze an otherwise healthy view.
+              if (!document.hidden && this.view && Date.now() - this.lastFrame > 5500) this.requestFrame()
             }, 4000)
             this.sync = msg.voice === true && msg.sync === true
             this.status(this.sync ? "idle" : "off")
-            this.welcome(msg.count, msg.voice === true, msg.resume)
+            this.welcome(msg.count, msg.voice === true, msg.resume, msg.rejoin === true)
+            this.send("ping")
           }
         } catch {
           this.end()
@@ -106,12 +110,29 @@ export class Pocket {
     }
   }
   private send(msg: string) {
-    if (this.control?.readyState === "open") this.control.send(msg)
+    if (this.control?.readyState === "open") {
+      try {
+        this.control.send(msg)
+      } catch {
+        if (!this.closed) this.lost()
+      }
+    }
+  }
+  foreground() {
+    if (this.closed || !this.live) return
+    if (Date.now() - this.lastPong > 15000) return this.lost()
+    this.send("ping")
+    this.requestFrame()
+  }
+  private requestFrame() {
+    if (!this.view || this.closed || !this.live || document.hidden) return
+    this.lastFrame = Date.now()
+    this.send("frame " + this.selected)
   }
   attach = (index: number, element: HTMLImageElement | null) => {
     this.view = element || undefined
     this.selected = index
-    if (element && this.live) this.send("frame " + index)
+    if (element) this.requestFrame()
   }
   private image(data: ArrayBuffer) {
     if (!(data instanceof ArrayBuffer) || data.byteLength < 3 || data.byteLength > 12290) return this.end()
@@ -132,7 +153,7 @@ export class Pocket {
     this.url = next
     const target = this.view
     target.onload = target.onerror = () => {
-      if (target === this.view && next === this.url && !this.closed) this.send("frame " + this.selected)
+      if (target === this.view && next === this.url) this.requestFrame()
     }
     target.src = next
   }

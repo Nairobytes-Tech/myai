@@ -1,5 +1,6 @@
 import { Pocket, type ListeningState } from "./pocket"
-import { Invite } from "./pair"
+import { Invite, isSecret, newSecret, Recovery } from "./pair"
+import { Reconnect, save, type Grant } from "./reconnect"
 import { VoiceBridge, type VoiceStatus } from "./voice"
 
 type Phase = "starting" | "waiting" | "reconnecting" | "connecting" | "check" | "live" | "ended"
@@ -46,7 +47,16 @@ export class Session {
   private mediaVersion = 0
   private expiry?: number
   private wait?: number
-  private grace?: number
+  private heartbeat?: number
+  private lastSignal = 0
+  private legacyKey = ""
+  private recovery?: Recovery
+  private previous?: Recovery
+  private retry?: Reconnect
+  private attempting = false
+  private epoch = 0
+  private sharing: RTCRtpTransceiver[] = []
+  display = ""
   private listeners = new Set<() => void>()
   private senders: { camera?: RTCRtpSender; microphone?: RTCRtpSender } = {}
   private camFacing = "environment"
@@ -63,22 +73,37 @@ export class Session {
   constructor(
     readonly phone: boolean,
     native = false,
+    returning?: Grant,
   ) {
     if (native && phone) this.pocket = this.receiver()
     this.state = init(phone)
-    document.addEventListener("visibilitychange", this.keepAwake)
+    if (returning) {
+      this.recovery = new Recovery(returning.key)
+      this.display = returning.display
+    }
+    document.addEventListener("visibilitychange", this.visibility)
+    window.addEventListener("online", this.online)
+    window.addEventListener("pageshow", this.show)
     window.addEventListener("pagehide", this.exit)
   }
-  // The live connection supplies the next secret. Never write it to a URL,
-  // local storage or history. Closing this page ends the grant.
-  private resumeKey = ""
+  selectDisplay(label: string) {
+    this.display = label
+    if (this.phone && this.recovery) save({ key: this.recovery.secret, menu: !!this.pocket, display: label })
+  }
+  private grant(key: unknown) {
+    if (!isSecret(key)) return
+    if (!this.phone) this.previous = this.recovery
+    this.recovery = new Recovery(key)
+    this.selectDisplay(this.display)
+  }
   private receiver() {
     return new Pocket(
-      (count, voice, resume) => {
+      (count, voice, resume, rejoin) => {
         if (this.closed) return
         clearTimeout(this.wait)
         this.invite.dispose()
-        this.resumeKey = resume && /^[a-zA-Z0-9_-]{43}$/.test(resume) ? resume : ""
+        if (rejoin) this.grant(resume)
+        else this.legacyKey = isSecret(resume) ? resume : ""
         this.patch({
           route: voice ? "Voice ready" : "",
           screen: Array.from({ length: count }, (_, i) => ({ mid: String(i), label: "Screen " + (i + 1) })),
@@ -96,25 +121,94 @@ export class Session {
       (listening) => this.patch({ listening }),
     )
   }
+  // Only replace the transport. Retain the Mac's approved screen tracks and
+  // local voice connection. No mic or camera track survives an interruption.
+  private detach() {
+    ++this.epoch
+    ++this.mediaVersion
+    clearTimeout(this.wait)
+    clearInterval(this.heartbeat)
+    clearTimeout(this.expiry)
+    this.invite.dispose()
+    if (this.pc) {
+      this.pc.onconnectionstatechange = null
+      this.pc.ondatachannel = null
+    }
+    if (this.channel) {
+      this.channel.onmessage = this.channel.onopen = this.channel.onclose = this.channel.onerror = null
+      this.channel = undefined
+    }
+    this.pocket?.close(false)
+    stopped(this.state.microphone)
+    stopped(this.state.camera)
+    this.pc?.close()
+    this.bridge?.feed()
+    this.decode.pause()
+    this.decode.srcObject = null
+    this.audio.pause()
+    this.audio.srcObject = null
+    this.senders = {}
+    this.sharing = []
+    this.negotiating = false
+    this.attempting = false
+  }
   private interrupted = () => {
-    if (this.closed || this.state.phase === "reconnecting") return
-    if (!this.pocket || !this.resumeKey || this.state.phase !== "live") {
+    if (this.closed) return
+    const retrying = this.state.phase === "reconnecting"
+    if (retrying && !this.attempting) return
+    if (!this.recovery && (!this.legacyKey || this.state.phase !== "live")) {
       this.end("Connection lost. Scan a new code.")
       return
     }
-    const key = this.resumeKey
-    this.resumeKey = ""
-    ++this.mediaVersion
-    clearTimeout(this.grace)
-    this.pc.onconnectionstatechange = null
-    this.pocket.close(false)
-    stopped(this.state.microphone)
-    stopped(this.state.camera)
-    this.pc.close()
-    this.patch({ ...init(true), microphone: undefined, camera: undefined, phase: "reconnecting" })
-    this.pocket = this.receiver()
+    this.detach()
+    this.patch({
+      phase: "reconnecting",
+      microphone: undefined,
+      camera: undefined,
+      screen: this.phone ? [] : this.state.screen,
+      listening: "off",
+      busy: "",
+      alert: "",
+    })
+    if (this.recovery) {
+      this.retry ??= new Reconnect(
+        this.phone,
+        this.recovery,
+        this.attempt,
+        () => this.end("The other device ended the session."),
+        this.previous,
+      )
+      this.retry.schedule(retrying)
+    } else {
+      // Older menu builds accept the original single-use resume key only.
+      const key = this.legacyKey
+      this.legacyKey = ""
+      this.attempt(key)
+    }
+  }
+  private attempt = (key: string) => {
+    if (this.closed || this.state.phase !== "reconnecting" || this.attempting) return
+    this.attempting = true
+    if (this.pocket) this.pocket = this.receiver()
     this.invite = new Invite(true)
     void this.start(key)
+  }
+  private online = () => {
+    if (this.state.phase === "reconnecting" && !this.attempting) this.retry?.schedule()
+    else if (this.state.phase === "live" && !document.hidden) this.pocket?.foreground()
+  }
+  private show = (e: PageTransitionEvent) => {
+    if (e.persisted) location.reload()
+  }
+  private visibility = () => {
+    if (this.closed) return
+    if (this.state.phase === "reconnecting" && this.phone && this.retry) {
+      if (document.hidden) {
+        this.retry.stop()
+        if (this.attempting) this.detach()
+      } else this.retry.schedule()
+    } else if (!document.hidden) this.online()
+    void this.keepAwake()
   }
   subscribe = (cb: () => void) => {
     this.listeners.add(cb)
@@ -131,10 +225,14 @@ export class Session {
         stopped(this.state[kind])
         void this.senders[kind]?.replaceTrack(null).catch(() => {})
       }
-      this.patch({ microphone: undefined, camera: undefined })
+      this.patch({ microphone: undefined, camera: undefined, busy: "" })
       this.announce()
     }
-    if (!document.hidden && this.state.phase === "live" && (!this.activate || this.activate.released)) {
+    if (
+      !document.hidden &&
+      (this.state.phase === "live" || this.state.phase === "reconnecting") &&
+      (!this.activate || this.activate.released)
+    ) {
       try {
         const lock = await navigator.wakeLock?.request("screen")
         if (this.closed) void lock?.release()
@@ -150,20 +248,37 @@ export class Session {
     this.listeners.forEach((cb) => cb())
   }
   warn = (alert: string) => this.patch({ alert })
-  private exit = () => this.end()
+  private exit = () => {
+    // A reload, back-forward cache or browser discard can tear down the
+    // document without ending the user's grant. Explicit Close always ends it.
+    if (this.phone && this.recovery) {
+      this.closed = true
+      this.retry?.stop()
+      this.detach()
+      void this.activate?.release()
+    } else this.end()
+  }
   end = (message = "Session ended. Both devices have disconnected.") => {
     if (this.closed) return
+    ++this.epoch
     ++this.mediaVersion
-    this.resumeKey = ""
+    this.retry?.stop()
+    this.recovery?.close()
+    this.previous?.close()
+    this.recovery = this.previous = undefined
+    this.legacyKey = ""
+    if (this.phone) save()
     this.pocket?.close()
     this.send({ type: "bye" })
     this.bridge?.close()
     this.invite.dispose()
     clearTimeout(this.expiry)
     clearTimeout(this.wait)
-    clearTimeout(this.grace)
+    clearInterval(this.heartbeat)
     window.removeEventListener("pagehide", this.exit)
-    document.removeEventListener("visibilitychange", this.keepAwake)
+    window.removeEventListener("pageshow", this.show)
+    window.removeEventListener("online", this.online)
+    document.removeEventListener("visibilitychange", this.visibility)
     void this.activate?.release()
     this.state.screen.forEach((s) => stopped(s.track))
     stopped(this.state.microphone)
@@ -172,37 +287,48 @@ export class Session {
     this.audio.srcObject = null
     this.decode.pause()
     this.decode.srcObject = null
-    this.channel?.close()
     if (this.pc) {
       const pc = this.pc
       pc.onconnectionstatechange = null
       // Give the ordered channel a moment to deliver an intentional Close.
-      if (this.pocket && this.state.phase === "live") window.setTimeout(() => pc.close(), 1200)
+      if (this.state.phase === "live" || this.state.phase === "check")
+        window.setTimeout(() => pc.close(), 1200)
       else pc.close()
     }
     this.patch({ ...init(this.phone), microphone: undefined, camera: undefined, phase: "ended", message })
     this.closed = true
   }
   private connecting = () => {
-    if (this.closed) return
-    const recovering = this.state.phase === "reconnecting"
-    if (!recovering) this.patch({ phase: "connecting", qr: "", url: "" })
+    if (this.closed || this.state.phase === "reconnecting") return
+    this.patch({ phase: "connecting", qr: "", url: "" })
     this.wait = window.setTimeout(
-      () =>
-        this.end(
-          recovering
-            ? "Your Mac didn’t reconnect in time. Scan a new code to start again."
-            : "Couldn’t reach the other device. Check your connection and scan a fresh code.",
-        ),
-      recovering ? 120000 : 35000,
+      () => this.end("Couldn’t reach the other device. Check your connection and scan a fresh code."),
+      35000,
     )
   }
   async start(secret?: string) {
+    if (this.recovery && this.state.phase === "starting") return this.interrupted()
+    const epoch = this.epoch
+    const current = () => !this.closed && epoch === this.epoch
+    const recovering = this.state.phase === "reconnecting"
+    const invite = this.invite
     try {
-      this.expiry = window.setTimeout(
-        () => this.end("This pairing code expired. Start again on your Mac."),
-        300000,
-      )
+      if (recovering) {
+        // A single broken negotiation is disposable. Its timeout never
+        // terminates a 0.4.4+ session or consumes the original approval.
+        this.wait = window.setTimeout(
+          () => {
+            if (!current()) return
+            if (this.retry) this.interrupted()
+            else this.end("Your Mac didn’t reconnect in time. Scan a new code to start again.")
+          },
+          this.retry ? (this.phone ? 43000 : 25000) : 120000,
+        )
+      } else
+        this.expiry = window.setTimeout(
+          () => this.end("This pairing code expired. Start again on your Mac."),
+          300000,
+        )
       if (typeof RTCPeerConnection === "undefined") {
         throw Error(
           "This browser can’t connect to your Mac. Scan the code again and open the link in your phone’s main browser.",
@@ -213,20 +339,7 @@ export class Session {
         bundlePolicy: "max-bundle",
       }))
       pc.onconnectionstatechange = () => {
-        if (this.closed || pc !== this.pc) return
-        clearTimeout(this.grace)
-        if (
-          this.pocket &&
-          this.state.phase === "live" &&
-          ["disconnected", "failed", "closed"].includes(pc.connectionState)
-        ) {
-          this.interrupted()
-          return
-        }
-        if (pc.connectionState === "failed" || pc.connectionState === "closed")
-          this.end("Connection lost. Reconnect with a fresh code.")
-        if (pc.connectionState === "disconnected")
-          this.grace = window.setTimeout(() => this.end("Connection lost. Scan a new code."), 10000)
+        if (current() && ["disconnected", "failed", "closed"].includes(pc.connectionState)) this.interrupted()
       }
       let code: string
       if (this.phone) {
@@ -234,12 +347,15 @@ export class Session {
         if (this.pocket) {
           const direct = this.pocket
           pc.ondatachannel = (e) => direct.bind(e.channel)
-          await this.invite.join(secret || "", pc, () => {})
-          direct.connected()
+          await invite.join(secret || "", pc, () => {})
+          if (current()) direct.connected()
           return
         }
-        pc.ondatachannel = (e) => this.bind(e.channel)
-        code = await this.invite.join(secret || "", pc, () => {
+        pc.ondatachannel = (e) => {
+          if (current()) this.bind(e.channel)
+        }
+        code = await invite.join(secret || "", pc, () => {
+          if (!current()) return
           const [mic, cam] = pc.getTransceivers()
           mic.direction = "sendonly"
           cam.direction = "sendonly"
@@ -248,16 +364,26 @@ export class Session {
       } else {
         pc.addTransceiver("audio", { direction: "recvonly" })
         pc.addTransceiver("video", { direction: "recvonly" })
-        pc.addTransceiver("video", { direction: "sendonly" })
+        this.sharing = Array.from({ length: Math.max(this.state.screen.length, 1) }, () =>
+          pc.addTransceiver("video", { direction: "sendonly" }),
+        )
         this.bind(pc.createDataChannel("pocketdive"))
-        const { qr, url } = await this.invite.open()
-        this.patch({ qr, url, expires: this.invite.expires, phase: "waiting" })
-        code = await this.invite.host(pc, this.connecting)
+        if (recovering) await invite.create(secret!)
+        else {
+          const { qr, url } = await invite.open()
+          if (!current()) return
+          this.patch({ qr, url, expires: invite.expires, phase: "waiting" })
+        }
+        code = await invite.host(pc, () => {
+          if (current()) this.connecting()
+        })
       }
-      if (this.closed) return
-      this.patch({ code })
+      if (!current()) return
+      if (!recovering) this.patch({ code })
       this.ready()
     } catch (e) {
+      if (!current()) return
+      if (recovering && this.retry) return this.interrupted()
       this.end(
         e instanceof Error && e.name === "Error"
           ? e.message
@@ -266,7 +392,18 @@ export class Session {
     }
   }
   private ready = () => {
-    if (this.state.phase !== "connecting" || !this.state.code || this.channel?.readyState !== "open") return
+    if (this.channel?.readyState !== "open") return
+    if (this.state.phase === "reconnecting") {
+      if (!this.phone && !this.negotiating) {
+        this.negotiating = true
+        const epoch = this.epoch
+        void this.reattach(epoch).catch(() => {
+          if (this.epoch === epoch) this.interrupted()
+        })
+      }
+      return
+    }
+    if (this.state.phase !== "connecting" || !this.state.code) return
     clearTimeout(this.wait)
     this.invite.dispose()
     this.patch({ phase: "check" })
@@ -279,11 +416,15 @@ export class Session {
     this.channel = c
     c.onopen = this.ready
     if (c.readyState === "open") this.ready()
-    c.onclose = () => this.end("The other device disconnected.")
-    c.onerror = () => this.end("The connection was interrupted.")
+    c.onclose = c.onerror = () => {
+      if (c === this.channel) this.interrupted()
+    }
     c.onmessage = (e) => {
       if (typeof e.data !== "string" || e.data.length > 128000) return
-      void this.receive(e.data).catch(() => this.end("The other device sent an invalid message."))
+      if (c !== this.channel || this.closed) return
+      void this.receive(e.data).catch(() => {
+        if (c === this.channel) this.end("The other device sent an invalid message.")
+      })
     }
   }
   private send(obj: object) {
@@ -298,13 +439,48 @@ export class Session {
   }
   private live() {
     clearTimeout(this.expiry)
+    clearTimeout(this.wait)
+    this.invite.dispose()
+    this.retry?.stop()
+    this.retry = undefined
+    this.attempting = false
     this.patch({ phase: "live" })
     void this.keepAwake()
+    if (!this.pocket && this.recovery) {
+      this.lastSignal = Date.now()
+      this.heartbeat = window.setInterval(() => {
+        if (Date.now() - this.lastSignal > 20000) return this.interrupted()
+        this.send({ type: "ping" })
+      }, 4500)
+    }
+  }
+  // Reattach the exact tracks still approved by the user. A stopped tab is
+  // never recaptured. No track is sent before authenticating this new peer.
+  private async reattach(epoch: number) {
+    const screens = this.state.screen.filter((s) => s.track?.readyState === "live")
+    await Promise.all(screens.map((s, i) => this.sharing[i].sender.replaceTrack(s.track!)))
+    if (epoch !== this.epoch) return
+    this.negotiating = false
+    this.patch({
+      screen: screens.flatMap((s, i) => {
+        const mid = this.sharing[i].mid
+        if (!mid || s.track?.readyState !== "live") return []
+        s.track.onended = () => this.unshare(mid)
+        return [{ ...s, mid }]
+      }),
+    })
+    this.allow()
+    this.publishScreens()
+    this.route(this.state.route)
+  }
+  private allow() {
+    this.grant(newSecret())
+    this.live()
+    this.send({ type: "approved", resume: this.recovery!.secret })
   }
   approve = () => {
     if (this.phone || this.state.phase !== "check") return
-    this.live()
-    this.send({ type: "approved" })
+    this.allow()
   }
   private async receive(raw: string) {
     const msg = JSON.parse(raw)
@@ -312,11 +488,21 @@ export class Session {
       this.end("The other device ended the session.")
       return
     }
-    if (this.phone && this.state.phase === "check" && msg.type === "approved") {
+    if (
+      this.phone &&
+      (this.state.phase === "check" || this.state.phase === "reconnecting") &&
+      msg.type === "approved"
+    ) {
+      if (this.retry && !isSecret(msg.resume)) return this.interrupted()
+      this.grant(msg.resume)
       this.live()
+      this.send({ type: "joined" })
       return
     }
     if (this.state.phase !== "live") return
+    this.lastSignal = Date.now()
+    if (msg.type === "joined") this.previous = undefined
+    if (msg.type === "ping") return this.send({ type: "pong" })
     const pc = this.pc
     if (this.phone) {
       if (msg.type === "screens") {
@@ -416,11 +602,11 @@ export class Session {
   unshare = (mid: string) => {
     const item = this.state.screen.find((s) => s.mid === mid)
     if (!item?.track) return
-    const t = this.track(item.track)
+    const t = this.state.phase === "live" ? this.track(item.track) : undefined
     item.track.stop()
     void t?.sender.replaceTrack(null)
     this.patch({ screen: this.state.screen.filter((s) => s.mid !== mid) })
-    if (!this.negotiating) this.publishScreens()
+    if (this.state.phase === "live" && !this.negotiating) this.publishScreens()
   }
   private announce() {
     this.send({ type: "feed", camera: !!this.state.camera, microphone: !!this.state.microphone })
