@@ -7,17 +7,21 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C527C88296704EE490DB0202 /* Web/public/sky.webp in Resources */ = {isa = PBXBuildFile; fileRef = 242C86A3E68B40AD92D8E152 /* Web/public/sky.webp */; };
+		C527C88296704EE490DB0201 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 242C86A3E68B40AD92D8E151 /* Assets.xcassets */; };
 		5FA2EF8695366855F40CB30A /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A4BDA28A58EEBE0847897B /* Link.swift */; };
 		9F93105095D102B1211358FE /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8966292989CAE0A7F2FB79E8 /* Foundation.framework */; };
-		CAE9BB6256887CF588BAD3D3 /* Relay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5841FCACEAA054B00C77AC89 /* Relay.swift */; };
+		CAE9BB6256887CF588BAD3D3 /* Pocketdive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5841FCACEAA054B00C77AC89 /* Pocketdive.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		5841FCACEAA054B00C77AC89 /* Relay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Relay.swift; sourceTree = "<group>"; };
+		242C86A3E68B40AD92D8E152 /* Web/public/sky.webp */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Web/public/sky.webp"; sourceTree = "<group>"; };
+		242C86A3E68B40AD92D8E151 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
+		5841FCACEAA054B00C77AC89 /* Pocketdive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Pocketdive.swift; sourceTree = "<group>"; };
 		8966292989CAE0A7F2FB79E8 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		90446EA4A802E013A09A30C5 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		D3A4BDA28A58EEBE0847897B /* Link.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Link.swift; sourceTree = "<group>"; };
-		DCDF047F64873A12316DF602 /* Relay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Relay.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DCDF047F64873A12316DF602 /* Pocketdive.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Pocketdive.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -37,16 +41,18 @@
 			children = (
 				5A11C5AA7FBC8335E949D92A /* Products */,
 				E00304AF3984BC2F21D53C87 /* Frameworks */,
-				5841FCACEAA054B00C77AC89 /* Relay.swift */,
+				5841FCACEAA054B00C77AC89 /* Pocketdive.swift */,
 				D3A4BDA28A58EEBE0847897B /* Link.swift */,
 				90446EA4A802E013A09A30C5 /* Info.plist */,
+				242C86A3E68B40AD92D8E152 /* Web/public/sky.webp */,
+				242C86A3E68B40AD92D8E151 /* Assets.xcassets */,
 			);
 			sourceTree = "<group>";
 		};
 		5A11C5AA7FBC8335E949D92A /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				DCDF047F64873A12316DF602 /* Relay.app */,
+				DCDF047F64873A12316DF602 /* Pocketdive.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -70,9 +76,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		51ECC80AF4EDB509B0084F47 /* Relay */ = {
+		51ECC80AF4EDB509B0084F47 /* Pocketdive */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = BAD988BB160FD7B99AE64171 /* Build configuration list for PBXNativeTarget "Relay" */;
+			buildConfigurationList = BAD988BB160FD7B99AE64171 /* Build configuration list for PBXNativeTarget "Pocketdive" */;
 			buildPhases = (
 				B7DE43F801354D26375445D6 /* Sources */,
 				8619BBFED9F7F38A900A552D /* Frameworks */,
@@ -82,9 +88,9 @@
 			);
 			dependencies = (
 			);
-			name = Relay;
-			productName = Relay;
-			productReference = DCDF047F64873A12316DF602 /* Relay.app */;
+			name = Pocketdive;
+			productName = Pocketdive;
+			productReference = DCDF047F64873A12316DF602 /* Pocketdive.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -96,7 +102,7 @@
 				LastSwiftUpdateCheck = 1600;
 				LastUpgradeCheck = 1600;
 			};
-			buildConfigurationList = B40A28DD3BE4463800216522 /* Build configuration list for PBXProject "Relay" */;
+			buildConfigurationList = B40A28DD3BE4463800216522 /* Build configuration list for PBXProject "Pocketdive" */;
 			compatibilityVersion = "Xcode 3.2";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -111,7 +117,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				51ECC80AF4EDB509B0084F47 /* Relay */,
+				51ECC80AF4EDB509B0084F47 /* Pocketdive */,
 			);
 		};
 /* End PBXProject section */
@@ -121,6 +127,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C527C88296704EE490DB0202 /* Web/public/sky.webp in Resources */,
+				C527C88296704EE490DB0201 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -131,7 +139,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				CAE9BB6256887CF588BAD3D3 /* Relay.swift in Sources */,
+				CAE9BB6256887CF588BAD3D3 /* Pocketdive.swift in Sources */,
 				5FA2EF8695366855F40CB30A /* Link.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -261,12 +269,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.relay.client;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -282,12 +290,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.relay.client;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -298,7 +306,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		B40A28DD3BE4463800216522 /* Build configuration list for PBXProject "Relay" */ = {
+		B40A28DD3BE4463800216522 /* Build configuration list for PBXProject "Pocketdive" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				44C93938B837359C257AC321 /* Debug */,
@@ -307,7 +315,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		BAD988BB160FD7B99AE64171 /* Build configuration list for PBXNativeTarget "Relay" */ = {
+		BAD988BB160FD7B99AE64171 /* Build configuration list for PBXNativeTarget "Pocketdive" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				B4F219B24F46787766B533EC /* Release */,

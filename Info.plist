@@ -1,14 +1,15 @@
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-<key>CFBundleExecutable</key><string>Relay</string>
-<key>CFBundleName</key><string>Relay</string>
-<key>CFBundleShortVersionString</key><string>0.3</string>
+<key>CFBundleExecutable</key><string>Pocketdive</string>
+<key>CFBundleDisplayName</key><string>Pocketdive</string>
+<key>CFBundleName</key><string>Pocketdive</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSCameraUsageDescription</key><string>Scan your computer’s private pairing code.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Connect to the computer you selected.</string>
-<key>NSMicrophoneUsageDescription</key><string>Forward voice to your selected computer when you tap Talk.</string>
+<key>NSMicrophoneUsageDescription</key><string>Forward voice to your selected computer when you unmute.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 <key>UILaunchScreen</key><dict/>
 </dict></plist>
