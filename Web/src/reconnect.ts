@@ -1,31 +1,5 @@
 import { isSecret, Recovery } from "./pair"
 
-// Only the paired phone tab gets a recovery credential. The initial QR,
-// desktop approval code, media and TURN credentials are never persisted.
-const slot = "pocketdive.rejoin.v1"
-export type Grant = { key: string; menu: boolean; display: string }
-export function restore(): Grant | undefined {
-  try {
-    if (window.opener || window.top !== window) return
-    const grant = JSON.parse(sessionStorage.getItem(slot) || "null")
-    if (isSecret(grant?.key) && typeof grant.menu === "boolean" && typeof grant.display === "string")
-      return grant
-  } catch {
-    // Private browsing can restrict tab storage. In-memory recovery still works.
-  }
-}
-
-export function save(grant?: Grant) {
-  try {
-    if (grant) sessionStorage.setItem(slot, JSON.stringify(grant))
-    else sessionStorage.removeItem(slot)
-    return true
-  } catch {
-    // Do not fall back to a persistent or shared store.
-    return false
-  }
-}
-
 // While the transport is down the phone requests a new one-use room. The
 // Mac waits for a valid request before allocating a peer or asking for TURN.
 // Only this loop may schedule an attempt. A superseded fetch cannot start one.

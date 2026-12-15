@@ -423,7 +423,7 @@ try {
     await actualVideo(phone, ".screenVideo video")
     await button(phone, "Close").click()
     await mac.getByText("Session closed").waitFor()
-    assert(await phone.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
+    assert(await phone.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v2") === null))
     if (!liveTab) assert(await mac.evaluate(() => window.shares.every((t) => t.readyState === "ended")))
     console.log("PASS screen removal, re-add, disconnection and track cleanup")
   }

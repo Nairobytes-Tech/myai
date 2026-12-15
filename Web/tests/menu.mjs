@@ -178,7 +178,7 @@ try {
     assert(/^\d{6}$/.test(code))
     assert(!joined && !audio && !photos && !peak)
     assert(!(await page.locator(".screenVideo").count()))
-    assert(await page.evaluate(() => !location.hash && !sessionStorage.getItem("pocketdive.rejoin.v1")))
+    assert(await page.evaluate(() => !location.hash && !sessionStorage.getItem("pocketdive.rejoin.v2")))
     if (process.env.REJECT) {
       if (process.env.REJECT === "cancel") await button("Cancel").click()
       else if (process.env.REJECT === "mac") host.stdin.end()
@@ -186,7 +186,7 @@ try {
         host.stdin.write("allow " + ((+code + 1) % 1000000).toString().padStart(6, "0") + "\n")
       await until(() => host.exitCode !== null || host.signalCode !== null, "host refused pairing", 70000)
       assert(!joined && !audio && !photos && !peak && checks === 1)
-      assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
+      assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v2") === null))
       console.log("PASS unapproved connection refused without media or rejoin access")
       process.exitCode = 0
       await browser.close()
@@ -404,16 +404,36 @@ try {
     }
     const remember = () =>
       page.evaluate(async () => {
-        const raw = sessionStorage.getItem("pocketdive.rejoin.v1")
+        const raw = sessionStorage.getItem("pocketdive.rejoin.v2")
         if (!raw || location.hash || localStorage.length) return ""
         return Array.from(
-          new Uint8Array(
-            await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.parse(raw).key)),
-          ),
+          new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw))),
         ).join(",")
       })
+    await page.waitForFunction(() => sessionStorage.getItem("pocketdive.rejoin.v2"))
     const key = await remember()
     assert(key)
+    if (process.env.ISOLATION) {
+      const sealed = await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v2"))
+      assert(!sealed.includes("{") && !sealed.includes('"key"'))
+      const stranger = await browser.newPage({
+        viewport: { width: 393, height: 852 },
+        hasTouch: true,
+        isMobile: true,
+        userAgent: "iPhone",
+      })
+      let attempts = 0
+      stranger.on("request", (r) => {
+        if (new URL(r.url()).pathname === "/api/pair") attempts++
+      })
+      await stranger.addInitScript((value) => sessionStorage.setItem("pocketdive.rejoin.v2", value), sealed)
+      await stranger.goto(new URL(scan).origin)
+      await stranger.getByText("Start on your Mac").waitFor()
+      assert.equal(attempts, 0)
+      assert(await stranger.evaluate(() => !sessionStorage.getItem("pocketdive.rejoin.v2")))
+      await stranger.close()
+      console.log("PASS a copy of the tab data in another browser profile cannot start a reconnect")
+    }
     if (!silent) {
       await button("Unmute").click()
       await until(() => audio, "mic active before hiding")
@@ -493,7 +513,7 @@ try {
   if (!process.env.END_OFFLINE) await button("Close").click()
   await until(() => ended, "session end")
   if (!process.env.LEGACY) assert.equal(checks, 1)
-  assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
+  assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v2") === null))
   if (process.env.LAG) console.log("PASS delayed Close ended the Mac session")
   await page.goto(scan)
   await page.getByText("Session closed").waitFor()

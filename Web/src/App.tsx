@@ -17,13 +17,13 @@ import {
 } from "lucide-react"
 import { Session, type State } from "./session"
 import { Mac, Phone } from "./Live"
-import { restore, save } from "./reconnect"
+import { restore, forget } from "./grant"
 
 const params = new URLSearchParams(location.hash.slice(1))
-const returning = location.hash ? undefined : restore()
+const returning = location.hash ? undefined : await restore()
 const native = params.has("pocket") || !!returning?.menu
 const secret = params.get("pocket") ?? params.get("join")
-if (params.has("pocket") || params.has("join")) save()
+if (params.has("pocket") || params.has("join")) forget()
 if (location.hash) history.replaceState(null, "", location.pathname)
 params.delete("join")
 params.delete("pocket")
@@ -219,8 +219,8 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
             </p>
             {(secret || returning) && (
               <p>
-                To reconnect after a refresh, this tab keeps a temporary key. Use Close to forget it. Your mic
-                and camera stay off until you turn them on again.
+                To reconnect after a refresh, this tab keeps an encrypted reconnect key. Use Close to forget
+                it. Your mic and camera stay off until you turn them on again.
               </p>
             )}
             <small>Pocketdive is an independent tool. It isn’t affiliated with OpenAI.</small>

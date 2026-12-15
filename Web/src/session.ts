@@ -1,6 +1,7 @@
 import { Pocket, type ListeningState } from "./pocket"
 import { Invite, isSecret, newSecret, Recovery } from "./pair"
-import { Reconnect, save, type Grant } from "./reconnect"
+import { Reconnect } from "./reconnect"
+import { forget, save, type Grant } from "./grant"
 import { VoiceBridge, type VoiceStatus } from "./voice"
 
 type Phase = "starting" | "waiting" | "reconnecting" | "connecting" | "check" | "live" | "ended"
@@ -53,6 +54,7 @@ export class Session {
   private retry?: Reconnect
   private attempting = false
   private saved = false
+  private saveVersion = 0
   private epoch = 0
   private sharing: RTCRtpTransceiver[] = []
   display = ""
@@ -88,8 +90,12 @@ export class Session {
   }
   selectDisplay(label: string) {
     this.display = label
-    if (this.phone && this.recovery)
-      this.saved = save({ key: this.recovery.secret, menu: !!this.pocket, display: label })
+    if (this.phone && this.recovery && !this.closed) {
+      const version = ++this.saveVersion
+      void save({ key: this.recovery.secret, menu: !!this.pocket, display: label }).then((saved) => {
+        if (!this.closed && version === this.saveVersion) this.saved = saved
+      })
+    }
   }
   private grant(key: unknown) {
     if (!isSecret(key)) return
@@ -275,7 +281,7 @@ export class Session {
     this.previous?.close()
     this.recovery = this.previous = undefined
     this.legacyKey = ""
-    if (this.phone) save()
+    if (this.phone) forget()
     this.pocket?.close()
     this.send({ type: "bye" })
     this.bridge?.close()
