@@ -90,6 +90,11 @@ jobs:
           go mod verify
           go test -race ./...
           go vet ./...
+      - name: Check the Mac app and helper deployment targets
+        run: |
+          bash Mac/build-host.sh "$RUNNER_TEMP/pocketdive-host"
+          xcrun swiftc -target arm64-apple-macos14 Mac/*.swift -o "$RUNNER_TEMP/Pocketdive"
+          bash Mac/verify-target.sh "$RUNNER_TEMP/Pocketdive" "$RUNNER_TEMP/pocketdive-host"
       - name: Check browser production build and notices
         run: |
           (cd Web && npm ci --ignore-scripts && npm run build)
@@ -97,3 +102,8 @@ jobs:
           cmp LICENSE Web/dist/license.txt
           cmp Web/public/third-party.txt Web/dist/third-party.txt
           git diff --exit-code -- ThirdParty.txt Web/public/third-party.txt Web/public/license.txt
+      - name: Test download and missing or damaged release files
+        working-directory: Web
+        run: |
+          npx --no-install playwright install chromium webkit
+          npm run test:download

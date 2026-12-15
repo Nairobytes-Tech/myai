@@ -23,8 +23,10 @@ cp ../LICENSE "$c/Resources/PocketdiveLicense.txt"
 cp Icon.swift.txt "$tmp/icon.swift"
 swift "$tmp/icon.swift" "$tmp/Pocketdive.iconset"
 iconutil -c icns "$tmp/Pocketdive.iconset" -o "$c/Resources/Pocketdive.icns"
-(cd ../Host && go build -trimpath -o "$c/Helpers/pocketdive-host" .)
-swiftc -O -target arm64-apple-macos14 *.swift -o "$c/MacOS/Pocketdive"
+bash build-host.sh "$c/Helpers/pocketdive-host"
+target=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Info.plist)
+swiftc -O -target "arm64-apple-macos$target" *.swift -o "$c/MacOS/Pocketdive"
+bash verify-target.sh "$c/MacOS/Pocketdive" "$c/Helpers/pocketdive-host"
 sign_flags=(--timestamp=none)
 if [[ "$signer" != "-" ]]; then sign_flags=(--timestamp --options runtime); fi
 codesign --force --sign "$signer" "${sign_flags[@]}" --identifier local.pocketdive.mac.helper "$c/Helpers/pocketdive-host"

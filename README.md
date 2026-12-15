@@ -8,7 +8,9 @@
 
 ## Set up once
 
-You need an Apple silicon Mac with macOS 14 or later. [Build the menu app](HANDOFF.md#2-build-without-sharing-the-mac) with the macOS Command Line Tools and Go 1.26.12 or newer. Run the following from the project root.
+You need an Apple silicon Mac with macOS 14 or later. When **Download for Mac** is available on [pocketdive.ai](https://pocketdive.ai/), open the ZIP, move **Pocketdive.app** to Applications and open it. The parachute appears in your menu bar. Your iPhone uses its browser.
+
+Without a download you can [build the menu app](HANDOFF.md#2-build-without-sharing-the-mac) with the macOS Command Line Tools and Go 1.26.12 or newer. Run the following from the project root.
 
 ```sh
 bash setup-mac.sh
@@ -22,7 +24,7 @@ Move the resulting **Pocketdive.app** to Applications and open it. A local devel
 
 ## Connect
 
-Click the parachute in the Mac menu bar. Scan the QR with your iPhone camera. In Mac 0.5.1 the link opens [pocketdive.ai](https://pocketdive.ai/). Check the address before connecting. **Enter the six digits shown on your own phone into the menu**, then click **Connect my phone**. Never use digits someone sent you. A wrong answer, dismissing the menu or waiting a minute cancels the attempt. Older Mac builds through 0.4.4 lack this check. Update before sharing.
+Click the parachute in the Mac menu bar. Scan the QR with your iPhone camera. In Mac 0.5.1 and later the link opens [pocketdive.ai](https://pocketdive.ai/). Check the address before connecting. **Enter the six digits shown on your own phone into the menu**, then click **Connect my phone**. Never use digits someone sent you. A wrong answer, dismissing the menu or waiting a minute cancels the attempt. Older Mac builds through 0.4.4 lack this check. Update before sharing.
 
 Approving gives that phone access to every connected display and, when enabled, voice commands to Skydive. Pair in private. If an unexpected prompt appears, decline it. [See how pairing and recovery work](PRIVACY.md).
 

@@ -8,6 +8,12 @@ import SwiftUI
     guard testMode, child == nil, testStopListening() else { return false }
     let sample = Model()
     sample.testMode = true
+    sample.continueWithoutVoice()
+    guard sample.viewOnly, !sample.readyForQR, sample.child == nil else { return false }
+    sample.screenOK = true
+    guard sample.readyForQR, sample.child == nil else { return false }
+    sample.screenOK = false
+    sample.viewOnly = false
     sample.driver = true
     sample.skydiveOK = true
     sample.accessOK = false

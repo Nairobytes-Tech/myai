@@ -118,8 +118,8 @@ struct Panel: View {
     } else {
       action("Show pairing code", "qrcode") { m.opened() }
     }
-    if m.screenOK && !m.readyForQR && !m.installingMic {
-      Button("Continue without voice") { m.startPocket(screenOnly: true) }
+    if (m.screenOK || !m.skydiveOK) && !m.viewOnly && !m.readyForQR && !m.installingMic {
+      Button("Continue without voice") { m.continueWithoutVoice() }
         .buttonStyle(.plain).foregroundStyle(blue).frame(maxWidth: .infinity)
     }
   }

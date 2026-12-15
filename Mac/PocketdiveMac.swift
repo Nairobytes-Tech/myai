@@ -159,10 +159,14 @@ func makeCode(_ invitation: String) -> NSImage? {
     popoverOpen = false
     if pocket && !connected { stop() }
   }
-  func startPocket(screenOnly: Bool = false) {
+  func continueWithoutVoice() {
+    guard child == nil, !installingMic else { return }
+    viewOnly = true
+    if screenOK { startPocket() }
+  }
+  func startPocket() {
     guard popoverOpen, !privateMode, !running, !browser, !connected, !installingMic else { return }
     if pocket { stop() }
-    if screenOnly { viewOnly = true }
     guard readyForQR, child == nil else { return }
     cancelPermissionWait()
     notice = ""
@@ -560,7 +564,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   }
   func checkSetup() {
     guard !testMode, popoverOpen, child == nil, !installingMic, !privateMode, permissionWait == nil else { return }
-    if !skydiveOK {
+    if !skydiveOK && !viewOnly {
       if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").isEmpty { opened() }
     } else if !screenOK {
       if CGPreflightScreenCaptureAccess() { opened() }

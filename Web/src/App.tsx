@@ -15,6 +15,7 @@ import {
   ArrowUpRight,
   Monitor,
   CircleHelp,
+  Download,
 } from "lucide-react"
 import { Session, type State } from "./session"
 import { Mac, Phone } from "./Live"
@@ -37,7 +38,11 @@ const smallDevice =
   /iPhone|Android|iPod|iPad/.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 1 && /MacIntel/.test(navigator.platform))
 
-export type Panel = "guide" | "audio" | "privacy"
+declare const __MAC_VERSION__: string | null
+const macVersion = __MAC_VERSION__
+const archive = (kind: "Mac" | "source") => `/downloads/Pocketdive-${macVersion}-${kind}.zip`
+
+export type Panel = "guide" | "audio" | "privacy" | "install"
 export type LiveProps = { s: State; link: Session; show: (which: Panel) => void }
 export function Brand() {
   return (
@@ -61,6 +66,16 @@ export function Brand() {
   )
 }
 function ProjectLink() {
+  if (macVersion) {
+    return (
+      <div className="project">
+        <span>Free and open source.</span>
+        <a href={archive("source")} download>
+          Source code <Download size={15} />
+        </a>
+      </div>
+    )
+  }
   return (
     <div className="project">
       <span>Free to use. Open source soon.</span>
@@ -72,6 +87,7 @@ function ProjectLink() {
 }
 const info: Record<Panel, { title: string; icon: typeof Camera }> = {
   guide: { title: "How it works", icon: ScanLine },
+  install: { title: "Open Pocketdive", icon: Download },
 
   audio: { title: "Talk to Skydive", icon: Mic },
   privacy: { title: "Your connection", icon: ShieldCheck },
@@ -103,6 +119,31 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
           </button>
         </div>
         <h2>{info[panel].title}</h2>
+        {panel === "install" && macVersion && (
+          <>
+            <p>
+              Open the ZIP, move <strong>Pocketdive</strong> to Applications and open it. Scan the code from
+              the parachute in your Mac’s menu bar.
+            </p>
+            <p className="tip">
+              Voice uses Skydive in ChatGPT. First-time mic setup may require admin approval and a restart.
+            </p>
+            <a className="listlink" href={archive("Mac")} download>
+              <Download /> Download again
+            </a>
+            <small>
+              Pocketdive {macVersion} · Apple silicon · macOS 14 or later
+              <br />
+              <a href={archive("source")} download>
+                Source code
+              </a>{" "}
+              ·{" "}
+              <a href="/downloads/SHA256SUMS.txt" download>
+                Checksums
+              </a>
+            </small>
+          </>
+        )}
         {native && panel === "guide" && (
           <>
             <ol className="steps">
@@ -177,7 +218,20 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
         )}
         {!native && panel === "audio" && (
           <>
-            <p>Install Pocketdive once on your Mac. Use your phone’s browser to connect.</p>
+            {macVersion && !smallDevice ? (
+              <>
+                <a className="primary big" href={archive("Mac")} download onClick={() => show("install")}>
+                  <Download size={18} /> Download for Mac
+                </a>
+                <small className="requires">Apple silicon · macOS 14 or later</small>
+              </>
+            ) : (
+              <p>
+                {macVersion
+                  ? "Open pocketdive.ai on your Mac to download Pocketdive."
+                  : "Voice requires the private Mac beta. You can share screens and camera from the browser without it."}
+              </p>
+            )}
             <ol className="steps">
               <li>
                 Open Pocketdive on the Mac and follow the setup prompts. Open Skydive in ChatGPT and leave it
@@ -232,7 +286,7 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
             <small>Pocketdive is an independent tool. It isn’t affiliated with OpenAI.</small>
           </>
         )}
-        {panel !== "guide" && (
+        {panel !== "guide" && panel !== "install" && (
           <button className="minor" onClick={() => show("guide")}>
             How it works <ChevronRight size={15} />
           </button>
@@ -354,11 +408,22 @@ export default function App() {
                 <CircleHelp size={19} />
                 How it works
               </button>
-              {!s.phone && !isGuest && (
-                <button className="download" onClick={() => show("audio")}>
-                  <Mic size={17} />
-                  Voice setup
-                </button>
+              {!s.phone && !smallDevice && macVersion && (setup || s.phase === "ended") ? (
+                <div className="macDownload">
+                  <a className="download" href={archive("Mac")} download onClick={() => show("install")}>
+                    <Download size={17} />
+                    Download for Mac
+                  </a>
+                  <span>Apple silicon · macOS 14+</span>
+                </div>
+              ) : (
+                !s.phone &&
+                !isGuest && (
+                  <button className="download" onClick={() => show("audio")}>
+                    <Mic size={17} />
+                    Voice setup
+                  </button>
+                )
               )}
             </nav>
           </header>
@@ -372,7 +437,9 @@ export default function App() {
                   your pocket.
                 </h1>
                 <p className="sub">
-                  Talk to Skydive from your phone. Watch your Mac’s screens and show it what your camera sees.
+                  {macVersion
+                    ? "Talk to Skydive and see all your displays with the Mac app. Or scan below to share a screen from this browser."
+                    : "Watch your Mac’s screens and share your phone camera. Talking to Skydive requires the private Mac beta."}
                 </p>
                 <QR s={s} restart={restart} />
                 <button className="trust" onClick={() => show("privacy")}>
@@ -387,8 +454,9 @@ export default function App() {
                 </div>
                 <h2>Start on your Mac</h2>
                 <p>
-                  Click Pocketdive in your Mac’s menu bar. Scan the code with your phone’s camera and tap the
-                  link.
+                  {macVersion
+                    ? "Visit pocketdive.ai on your Mac to download Pocketdive. Scan the code in the Mac menu bar with your phone’s camera."
+                    : "Open pocketdive.ai on your Mac, or click Pocketdive in the menu bar. Scan the code with your phone’s camera."}
                 </p>
                 <ProjectLink />
                 <button className="minor" onClick={() => setGuest(false)}>

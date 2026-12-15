@@ -157,6 +157,20 @@ nav {
   background: white;
   box-shadow: 0 3px 8px #05255c10;
 }
+.macDownload {
+  position: relative;
+  white-space: nowrap;
+}
+.macDownload span {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 550;
+  text-shadow: 0 1px 5px #04204e99;
+}
 .download:hover {
   background: #eaf3ff;
 }
@@ -402,6 +416,15 @@ strong {
   font-weight: 690;
   color: #28559c;
 }
+a.listlink {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+.requires {
+  text-align: center;
+  margin-top: 8px;
+}
 .listlink {
   width: 100%;
   padding: 15px 0;
@@ -595,6 +618,9 @@ small {
   .home .guide svg {
     width: 22px;
     height: 22px;
+  }
+  .home nav {
+    gap: 10px;
   }
   .download {
     font-size: 13px;
@@ -1460,5 +1486,25 @@ h3 svg {
   }
   .phone .console:has(.withStop) {
     padding-block: 2px;
+  }
+}
+
+@media (max-width: 390px) {
+  .home:has(.macDownload) header {
+    padding-inline: 10px;
+  }
+  .home:has(.macDownload) .brand {
+    font-size: 20px;
+  }
+  .macDownload .download {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 349px) {
+  .home:has(.macDownload) .brand svg {
+    display: none;
+  }
+  .macDownload .download svg {
+    display: none;
   }
 }

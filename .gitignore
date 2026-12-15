@@ -48,3 +48,6 @@ __pycache__/
 *.mov
 *.mp4
 *.pyc
+
+# Mac downloads exist only in a separately prepared web staging tree.
+/Web/downloads/

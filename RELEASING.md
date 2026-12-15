@@ -27,12 +27,39 @@ gitleaks dir "$review/Pocketdive" --redact=100
 - Have an administrator [enable private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository) when public and enable secret scanning where available. Verify the link in [SECURITY.md](SECURITY.md) from a non-maintainer account.
 - Verify a clean anonymous clone and the license, then update the website’s project link, visibility copy and matching tests. Keep metered TURN credentials restricted to enrolled hosts.
 
-## Before distributing a Mac release
+## Prepare a Mac download privately
 
-1. Run the [Web test matrix](Web/README.md) with a fresh browser profile and exercise wrong-code rejection, cancellation, timeout, copying encrypted tab data, reconnect and revocation. Test a physical iPhone over Wi-Fi and cellular, Mac lock, both display orientations, camera and voice in Skydive.
-2. Use a Developer ID Application identity in POCKETDIVE_SIGNER and run setup-mac.sh on a trusted build machine. The default ad hoc ZIP is for development only. Check both signatures, the hardened runtime, timestamps, the license and third-party notices. Confirm no installer or enrollment token ships in the archive.
-3. Submit the signed ZIP with Apple notarytool. Wait for acceptance. Staple and validate the app, repackage it with ditto and assess a quarantined copy on a clean Mac. Verify that first-use voice setup downloads only the pinned, publisher-signed package after approval.
-4. Publish the matching source, release notes and SHA-256 checksums alongside the verified binary. Recheck the live download from a clean Mac.
+Use a clean checkout on an Apple silicon Mac. Run the [Web test matrix](Web/README.md#develop-and-verify) and the [source review](#prepare-source-for-review) first. Choose an empty location outside the checkout for each build.
+
+```sh
+review=$(mktemp -d)
+python3 scripts/prepare_mac.py --rehearse "$review/local"
+(cd "$review/local" && shasum -a 256 -c SHA256SUMS.txt)
+(cd Web && npm run test:download)
+```
+
+The rehearsal produces a development-only ZIP, the corresponding source and checksums. Never give the development ZIP to end users. The browser test uses disposable sample files on localhost.
+
+### Apple signing and notarization
+
+Use an approved [Developer ID Application identity](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) and its private key in Keychain. Verify availability with `security find-identity -v -p codesigning`. Configure an Apple notarization profile with `xcrun notarytool store-credentials Pocketdive` on the signing Mac. Use the interactive prompts. Keep credentials out of command arguments, Git, shells shared with others and CI logs.
+
+When authorized to upload the signed binary to [Apple for notarization](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow), set `POCKETDIVE_SIGNER` to the full identity name and run the following in the same shell.
+
+```sh
+export POCKETDIVE_NOTARY_PROFILE=Pocketdive
+python3 scripts/prepare_mac.py --notarize "$review/signed"
+(cd "$review/signed/Web/downloads" && shasum -a 256 -c SHA256SUMS.txt)
+(cd Web && npm run test:download -- "$review/signed/Web")
+```
+
+The script builds from the source archive, verifies both signatures, the team, timestamps, hardened runtime and embedded notices, then submits the ZIP. After Apple accepts the build it staples the ticket to the app, repackages it and verifies the extracted download with `stapler`, `spctl` and `syspolicy_check`. The only website tree with downloads is the newly created `signed/Web` directory. Neither command deploys, pushes, creates a tag or publishes a release.
+
+### Before enabling downloads
+
+- Use a clean Mac to download the ZIP from a private test location, open it with Finder and verify first launch with normal Gatekeeper settings. Check the menu opens, the app can be moved to Applications, and the microphone install fetches the pinned package only after local approval.
+- Test a physical iPhone over Wi-Fi and cellular. Check both orientations, all screens, camera, speech and Stop listening in Skydive, Mac lock and revocation. Verify screen-only setup on a fresh install. Document which networks work for unenrolled users. TURN remains limited to enrolled Macs.
+- Once approved, deploy only the verified `signed/Web` tree and preserve the same source, ZIP, checksums and release notes. Test a clean download from the final domain. Ordinary builds from Git contain no downloads, so retain the approved download set when preparing later website updates.
 
 ## Hosting
 
