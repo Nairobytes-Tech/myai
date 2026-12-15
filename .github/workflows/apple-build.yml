@@ -90,6 +90,11 @@ jobs:
           go mod verify
           go test -race ./...
           go vet ./...
+      - name: Check the Mac app and helper deployment targets
+        run: |
+          bash Mac/build-host.sh "$RUNNER_TEMP/pocketdive-host"
+          xcrun swiftc -target arm64-apple-macos14 Mac/*.swift -o "$RUNNER_TEMP/Pocketdive"
+          bash Mac/verify-target.sh "$RUNNER_TEMP/Pocketdive" "$RUNNER_TEMP/pocketdive-host"
       - name: Check browser production build and notices
         run: |
           (cd Web && npm ci --ignore-scripts && npm run build)
