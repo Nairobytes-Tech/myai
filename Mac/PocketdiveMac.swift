@@ -4,6 +4,8 @@ import Darwin
 import ServiceManagement
 import SwiftUI
 
+let pocketdiveSite = URL(string: "https://getpocketdive.vercel.app")!
+
 func privateAddress() -> String? {
   var first: UnsafeMutablePointer<ifaddrs>?
   guard getifaddrs(&first) == 0, let head = first else { return nil }
@@ -42,6 +44,8 @@ func makeCode(_ invitation: String) -> NSImage? {
   return NSImage(cgImage: cg, size: img.extent.size)
 }
 @MainActor final class Model: ObservableObject {
+  @Published var browser = false
+  var prompt: NSAlert?
   @Published var running = false
   @Published var connected = false
   let listening = Listening()
@@ -66,7 +70,10 @@ func makeCode(_ invitation: String) -> NSImage? {
       route()
     }
   }
-  var status: String { running ? (connected ? "Connected" : "Sharing") : "Off" }
+  var status: String {
+    if browser { return connected ? "Browser connected" : "Connecting" }
+    return running ? (connected ? "Connected" : "Sharing") : "Off"
+  }
   var child: Process?
   var input: Pipe?
   var updateIcon: (() -> Void)?
@@ -74,17 +81,18 @@ func makeCode(_ invitation: String) -> NSImage? {
   func refresh() {
     driver = Inputs.cable != nil
     login = SMAppService.mainApp.status == .enabled
-    if notice.hasPrefix("Allow Screen Recording") && AXIsProcessTrusted()
+    if notice.hasPrefix("Allow Screen Recording")
       && CGPreflightScreenCaptureAccess()
     {
       notice = ""
     }
-    if !running { address = privateAddress() ?? "No private network" }
-    if !driver && notice.isEmpty {
-      notice =
-        FileManager.default.fileExists(atPath: "/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver")
-        ? "Restart your Mac to finish audio setup."
-        : "Install BlackHole from Controls to send voice."
+    if !running && !browser { address = privateAddress() ?? "No private network" }
+    if driver && notice.hasPrefix("Restart your Mac") {
+      notice = ""
+    }
+    if !driver && notice.isEmpty &&
+      FileManager.default.fileExists(atPath: "/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver") {
+      notice = "Restart your Mac to finish audio setup."
     }
   }
   func installDriver() {
@@ -92,19 +100,55 @@ func makeCode(_ invitation: String) -> NSImage? {
     else { return }
     NSWorkspace.shared.open(url)
   }
-  func offerDriver() {
-    guard !driver,
-      !FileManager.default.fileExists(atPath: "/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver"),
-      !UserDefaults.standard.bool(forKey: "driverAsked")
+  func openPocketdive() {
+    NSWorkspace.shared.open(pocketdiveSite)
+  }
+  func connectBrowser(_ url: URL) {
+    guard let u = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      u.scheme == "pocketdive-voice", u.host == "connect", u.path == "/",
+      u.user == nil, u.password == nil, u.port == nil, u.query == nil,
+      let key = u.fragment, key.utf8.count == 64,
+      key.allSatisfy({ $0.isASCII && $0.isHexDigit })
     else { return }
-    UserDefaults.standard.set(true, forKey: "driverAsked")
+    guard child == nil else {
+      showMessage("Pocketdive is busy", "End your current session or switch off private sharing before connecting Pocketdive.")
+      return
+    }
+    driver = Inputs.cable != nil
+    guard driver || testMode else {
+      showMessage("Voice needs BlackHole 2ch", "Use Controls in the Pocketdive menu to install the driver when you’re ready. Your screens and phone camera work without it.")
+      return
+    }
+    notice = ""
+    browser = true
+    launch(["-panel", "-web-voice"] + (testMode ? ["-demo"] : []), key: key)
+  }
+  func showMessage(_ title: String, _ detail: String) {
+    guard !testMode else { return }
     let a = NSAlert()
-    a.messageText = "Set up iPhone voice?"
-    a.informativeText =
-      "Relay includes the signed BlackHole 2ch installer. It requires administrator approval and a restart. You can also install it later from Controls."
-    a.addButton(withTitle: "Open Installer")
-    a.addButton(withTitle: "Later")
-    if a.runModal() == .alertFirstButtonReturn { installDriver() }
+    a.messageText = title
+    a.informativeText = detail
+    a.addButton(withTitle: "OK")
+    NSApp.activate(ignoringOtherApps: true)
+    a.runModal()
+  }
+  func confirmBrowser(_ code: String) {
+    guard browser, let p = child, code.count == 6,
+      code.allSatisfy({ $0.isNumber && $0.isASCII }) else { return }
+    let alert = NSAlert()
+    alert.messageText = "Connect phone voice to this Mac?"
+    alert.informativeText = "Check that Pocketdive shows " + code.prefix(3) + " " + code.suffix(3) +
+      ". When you unmute the phone, Pocketdive can switch your Mac input to BlackHole and start Skydive using your menu settings. Other apps using that input may hear you. Mute to stop."
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Allow this session")
+    prompt = alert
+    NSApp.activate(ignoringOtherApps: true)
+    let allowed = alert.runModal() == .alertSecondButtonReturn
+    prompt = nil
+    guard child === p else { return }
+    guard allowed else { stop(); return }
+    do { try input?.fileHandleForWriting.write(contentsOf: Data(("allow " + code + "\n").utf8)) }
+    catch { stop() }
   }
   func route() {
     if testMode { return }
@@ -132,6 +176,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     if p?.isRunning == true { p?.terminate() }
     qr = nil
     running = false
+    browser = false
+    if let prompt { NSApp.abortModal(); prompt.window.close() }
     clearSession()
   }
   func share(_ on: Bool) {
@@ -147,26 +193,32 @@ func makeCode(_ invitation: String) -> NSImage? {
       return
     }
     address = ip
+    launch(testMode ? ["-panel", "-demo"] : ["-panel", "-ip", ip])
+  }
+  private func launch(_ arguments: [String], key: String? = nil) {
     let p = Process()
     let pipe = Pipe()
     let control = Pipe()
     p.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/relay-host")
-    p.arguments = testMode ? ["-panel", "-demo"] : ["-panel", "-ip", ip]
+    p.arguments = arguments
     p.standardOutput = pipe
     p.standardInput = control
     p.standardError = FileHandle.nullDevice
     p.terminationHandler = { [weak self] task in
       Task { @MainActor in
         guard let self, self.child === task else { return }
+        let web = self.browser
         self.stop()
+        if web { return }
         self.notice =
-          "Couldn’t run the host. Stop any Terminal copy of Relay and check Keychain access, then turn sharing on again."
+          "Couldn’t run the host. Stop any Terminal copy of Pocketdive and check Keychain access, then turn sharing on again."
       }
     }
     do {
       try p.run()
       child = p
       input = control
+      if let key { try control.fileHandleForWriting.write(contentsOf: Data((key + "\n").utf8)) }
       Task { [weak self] in
         do {
           for try await line in pipe.fileHandleForReading.bytes.lines {
@@ -175,26 +227,28 @@ func makeCode(_ invitation: String) -> NSImage? {
           }
         } catch { if self?.child === p { self?.stop() } }
       }
-    } catch { notice = "The host helper couldn’t start. Reinstall Relay." }
+    } catch { stop(); notice = "The host helper couldn’t start. Reinstall Pocketdive." }
   }
   func event(_ line: String) {
     let parts = line.split(separator: " ", maxSplits: 1)
     guard parts.count == 2 else { return }
     let value = String(parts[1])
     switch parts[0] {
+    case "confirm": confirmBrowser(value)
     case "ready":
+      guard !browser else { return }
       qr = makeCode(value)
       if !testMode { UserDefaults.standard.set(true, forKey: "resumeSharing") }
       running = true
       updateIcon?()
-      if !testMode && (!CGPreflightScreenCaptureAccess() || !AXIsProcessTrusted()) {
-        notice = "Allow Screen Recording and Accessibility in Controls before connecting."
+      if !testMode && !CGPreflightScreenCaptureAccess() {
+        notice = "Allow Screen Recording in Controls to share the Mac’s display."
       }
     case "session":
       if value == "-" {
         clearSession()
       } else {
-        peer = "iPhone · " + value
+        peer = browser ? "iPhone browser" : "iPhone · " + value
         connected = true
         updateIcon?()
       }
@@ -209,8 +263,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     case "error":
       switch value {
       case "audio": notice = "Voice unavailable. Check BlackHole in Controls."
-      case "access": notice = "Allow Relay in Accessibility, then retry."
-      default: notice = "Allow Relay in Screen Recording, then quit and reopen Relay."
+      case "access": notice = "Allow Pocketdive in Accessibility, then retry."
+      default: notice = "Allow Pocketdive in Screen Recording, then quit and reopen Pocketdive."
       }
     default: break
     }
@@ -224,9 +278,9 @@ func makeCode(_ invitation: String) -> NSImage? {
       }
       refresh()
       if SMAppService.mainApp.status == .requiresApproval {
-        notice = "Approve Relay in System Settings → Login Items."
+        notice = "Approve Pocketdive in System Settings → Login Items."
       }
-    } catch { notice = "Install Relay in Applications to use Open at login." }
+    } catch { notice = "Install Pocketdive in Applications to use Open at login." }
   }
   func permissions(_ access: Bool) {
     if access {
@@ -273,10 +327,13 @@ func makeCode(_ invitation: String) -> NSImage? {
         m.event("peak 16384")
         let meter = m.connected && m.voice && m.level > 0 && m.delay == "23 ms"
         m.event("session -")
+        let brand = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
+        let art = Bundle.main.url(forResource: "sky", withExtension: "webp").flatMap { NSImage(contentsOf: $0) }
         let ok = ready && meter && !m.connected && !m.voice && m.level == 0 && m.delay.isEmpty
+          && brand == "Pocketdive" && art?.isValid == true
         print("BlackHole detected:", m.driver)
         self.model.stop()
-        print(ok ? "PASS: helper, pipe, ready and QR" : "FAIL")
+        print(ok ? "PASS: helper, pipe, ready, QR and Pocketdive artwork" : "FAIL")
         exit(ok ? 0 : 1)
       }
       return
@@ -294,13 +351,27 @@ func makeCode(_ invitation: String) -> NSImage? {
     pop.behavior = .transient
     pop.animates = false
     pop.contentViewController = NSHostingController(rootView: Panel(m: model))
-    model.offerDriver()
+    let center = NSWorkspace.shared.notificationCenter
+    for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+      center.addObserver(self, selector: #selector(stopBrowser), name: event, object: nil)
+    }
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(stopBrowser), name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+
     if (model.login || CommandLine.arguments.contains("--resume"))
       && UserDefaults.standard.bool(forKey: "resumeSharing")
     {
       model.share(true)
-    } else {
+    } else if !model.browser {
       toggle()
+    }
+  }
+  @objc func stopBrowser() {
+    if model.browser { model.stop() }
+  }
+  func application(_ app: NSApplication, open urls: [URL]) {
+    if let url = urls.first, !CommandLine.arguments.contains("--self-test") {
+      model.connectBrowser(url)
     }
   }
   func icon() {
@@ -310,8 +381,8 @@ func makeCode(_ invitation: String) -> NSImage? {
         : model.connected
           ? "iphone.gen3"
           : model.running ? "rectangle.connected.to.line.below" : "rectangle.dashed",
-      accessibilityDescription: "Relay")
-    item.button?.toolTip = "Relay · " + model.status
+      accessibilityDescription: "Pocketdive")
+    item.button?.toolTip = "Pocketdive · " + model.status
   }
   @objc func toggle() {
     if pop.isShown {

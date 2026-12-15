@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 root="$PWD"
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo "Use an Apple silicon Mac." >&2; exit 1; }
-for tool in go xcodebuild xcrun curl pkgutil; do command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }; done
-xcodebuild -checkFirstLaunchStatus || { echo "Finish Xcode setup first." >&2; exit 1; }
+for tool in go swiftc xcrun curl pkgutil productbuild; do command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }; done
+xcrun --sdk macosx --show-sdk-path >/dev/null || { echo "Install the macOS Command Line Tools." >&2; exit 1; }
 (cd Host && go mod download && go mod verify && go test ./... && go vet ./...)
 mkdir -p "$root/.build" "$root/dist"
 driver="${BLACKHOLE_PKG:-$root/.build/BlackHole2ch-0.7.1.pkg}"
@@ -19,6 +19,10 @@ if [[ ! -f "$driver" ]]; then
 fi
 pkgutil --check-signature "$driver" | grep -F 'Developer ID Installer: Existential Audio Inc. (Q5C99V536K)' >/dev/null
 out=$(mktemp -d "$root/dist/release.XXXXXX")
-bash Mac/build.sh "$driver" "$out" "${RELAY_SIGNER:--}"
-"$out/Relay.app/Contents/MacOS/Relay" --self-test
+bash Mac/build.sh "$driver" "$out" "${POCKETDIVE_SIGNER:-${RELAY_SIGNER:--}}"
+if lsof -nP -iTCP:49721 -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "Port 49721 is in use. Leave the running host alone and run the self-test later." >&2
+  exit 1
+fi
+"$out/Pocketdive.app/Contents/MacOS/Pocketdive" --self-test
 echo "Build passed. Open the app or installer in $out"

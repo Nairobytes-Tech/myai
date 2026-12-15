@@ -76,7 +76,7 @@ import Carbon
     work = Task { [weak self] in
       guard let self else { return }
       guard AXIsProcessTrusted() else {
-        report?("Allow Relay full desktop control to use Skydive.")
+        report?("Allow Pocketdive in Accessibility to operate Skydive’s microphone button.")
         return
       }
       if remote {
