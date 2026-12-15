@@ -1,4 +1,4 @@
-# Pocketdive 0.4.3 · Developer handoff
+# Pocketdive 0.4.4 · Developer handoff
 
 Start with the [Mac menu](README.md). The phone browser handles viewing, the camera and the microphone on iPhone. The menu app owns the WebRTC session, display list, floating camera and voice routing. The native iPhone viewer is optional. [Connection paths](ARCHITECTURE.md) explains the differences.
 
@@ -45,7 +45,7 @@ The default development signature is ad hoc. An updated binary can lose access e
 
 ### Test cellular on an enrolled Mac
 
-Follow [the Cloudflare setup](Web/README.md#cloudflare-turn) once per beta Mac. Scan from Wi-Fi, then switch off Wi-Fi on the phone while keeping the same browser tab active. Keep the Mac physically secure, awake and unlocked. If the connection drops, expect capture to pause, then the screen to return within two minutes. Confirm the same tab still shows both screens and rotates without reconnecting. Check the selected route in the test harness. Confirm that voice and camera remain off after reconnection, enable them again and verify that both work. Close the session and confirm the old QR fails. The two-hour limit covers the entire session.
+Follow [the Cloudflare setup](Web/README.md#cloudflare-turn) once per beta Mac. Scan from Wi-Fi, then switch off Wi-Fi on the phone while keeping the same browser tab active. Keep the Mac physically secure, awake and unlocked. If the connection drops, expect capture to pause and return automatically once the phone tab is visible and service is available. Confirm the same tab still shows both screens and rotates without reconnecting. Check the selected route in the test harness. Confirm that voice and camera remain off after reconnection, enable them again and verify that both work. Repeat with a phone lock longer than two minutes and a phone tab reload. End the session on each side in separate tests and confirm the old QR fails. Only new QR pairing and individual connection attempts have deadlines.
 
 ## 4. Optional native iPhone app
 
@@ -83,7 +83,7 @@ The native iPhone app is view-only for touch input. The Mac menu and standalone 
 | `Mac/MenuMark.swift`, `Mac/MenuPlacement.swift`, `Mac/SetupTest.swift` | Menu icon, screen bounds and simulated setup checks. |
 | `Mac/MicrophoneSetup.swift` | Optional local microphone consent, package and license integrity, system authorization and installation. |
 | `Host/pocket_voice.go`, `Host/pocket_voice_test.go` | Checks Mac feedback and matches acknowledgments to the active stop request. |
-| `Host/pocket.go`, `Host/pocket_pair.go`, `Web/src/pocket.ts`, `Mac/PhoneCamera.swift` | Menu pairing, WebRTC data channels, display frames, camera preview and microphone. |
+| `Host/pocket.go`, `Host/pocket_pair.go`, `Host/pocket_recovery.go`, `Web/src/reconnect.ts`, `Web/src/pocket.ts`, `Mac/PhoneCamera.swift` | Menu pairing, WebRTC data channels, display frames, camera preview and microphone. |
 | `Mac/Listening.swift`, `Mac/StopListening.swift`, `Mac/Audio.swift` | Skydive button matching, stop verification, global shortcut, Core Audio input selection and restoration. |
 | `Mac/build.sh`, `setup-mac.sh` | Compile, sign, package the host, and validate BlackHole. The helper exits when the parent pipe closes. |
 | `Web/` | Browser UI, encrypted pairing, WebRTC, display selection, microphone and camera. |

@@ -16,7 +16,7 @@ Open **Pocketdive.app** on an Apple silicon Mac running macOS 14 or newer. If yo
 
 Click the parachute in the Mac menu bar. Scan the QR with your iPhone camera and tap the link. Keep the menu open until the connection starts. **Anyone who scans the code can see your displays.** Closing the menu before pairing cancels that code.
 
-The main display opens automatically. Tap a screen to switch displays. Turn your phone sideways for a wider view with controls on the right. Pinch to zoom, drag to pan or double-tap to fill. For a newly attached display, reconnect. Keep your Mac awake and the browser tab in the foreground.
+The main display opens automatically. Tap a screen to switch displays. Turn your phone sideways for a wider view with controls on the right. Pinch to zoom, drag to pan or double-tap to fill. For a newly attached display, reconnect. Keep your Mac awake and unlocked.
 
 - **Unmute** lets you talk. Allow the phone microphone and wait for Skydive to say Listening. Other Mac apps using the default microphone may hear your voice too.
 - **Mute** immediately cuts phone audio. With mic sync on, Pocketdive also asks Skydive to mute. **Stop listening** lets you stop both or retry while the phone is muted. Look for **Skydive mic off**. Your screens and camera stay connected.
@@ -32,9 +32,9 @@ The phone never sends clicks or keystrokes. There is no Mac audio return. If a d
 
 ## Leave home with an active session
 
-Pair before leaving. Keep the same browser tab open in the foreground and leave your Mac awake, unlocked and physically secure. If the connection drops while switching from Wi-Fi to cellular, Pocketdive pauses sharing and tries to reconnect for up to two minutes. Turn the microphone or camera back on when you’re ready.
+Pair before leaving. With Mac 0.4.4, an approved session has no fixed time limit. Leave the Mac awake, unlocked and physically secure. Keep the same phone tab. If you switch apps, lock your phone or lose service, return to that tab. Pocketdive reconnects automatically and returns to the selected display when available. You can refresh the phone page if your browser allows tab storage. Turn the mic or camera back on when you’re ready.
 
-The session lasts up to two hours. Locking the Mac, putting it to sleep, closing or reloading the page, or missing the reconnection window requires a new scan at the Mac.
+Use **Close** on the phone or **End session** on the Mac when finished. The phone keeps a rotating key in this tab so it can recover from a reload. If you lose the tab or clear its data, end the session on your Mac and scan again. Locking the Mac, sleeping it or quitting Pocketdive ends the menu session. For a connection started from the desktop website, keep the original Mac tab open without refreshing it.
 
 [Connection paths and limits](ARCHITECTURE.md) · [Developer handoff](HANDOFF.md) · [Web development and deployment](Web/README.md)
 
