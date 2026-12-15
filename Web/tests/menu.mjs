@@ -149,7 +149,21 @@ try {
           this.addEventListener("icecandidate", (e) =>
             console.log("transport candidate", e.candidate?.type || "complete"),
           )
-          this.addEventListener("datachannel", (e) => console.log("transport datachannel", e.channel.label))
+          this.addEventListener("datachannel", (e) => {
+            console.log("transport datachannel", e.channel.label)
+            if (e.channel.label !== "pocketdive") return
+            e.channel.addEventListener("message", ({ data }) => {
+              if (typeof data !== "string" || !data.startsWith("{")) return
+              const msg = JSON.parse(data)
+              if (msg.type === "welcome" && msg.resume) {
+                // Compare only fingerprints, never print a secret. A different IV
+                // alone does not prove that the host rotated the actual grant.
+                window.grantDigest = crypto.subtle
+                  .digest("SHA-256", new TextEncoder().encode(msg.resume))
+                  .then((bytes) => Array.from(new Uint8Array(bytes)).join(","))
+              }
+            })
+          })
         }
       }
     },
@@ -406,9 +420,7 @@ try {
       page.evaluate(async () => {
         const raw = sessionStorage.getItem("pocketdive.rejoin.v2")
         if (!raw || location.hash || localStorage.length) return ""
-        return Array.from(
-          new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw))),
-        ).join(",")
+        return (await window.grantDigest) || ""
       })
     await page.waitForFunction(() => sessionStorage.getItem("pocketdive.rejoin.v2"))
     const key = await remember()
