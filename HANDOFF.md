@@ -4,17 +4,17 @@
 
 ## 1. Get a working tree
 
-The ZIP contains a readable source tree in `Relay/` and an offline `Relay.bundle`. Use either one. For Git history, run these commands from the unzipped folder.
+Accept the GitHub invitation, then clone the private repository with the GitHub account that has access.
 
 ```sh
-git clone Relay.bundle Relay-dev
-cd Relay-dev
-git remote remove origin
+gh repo clone akhchandan/relay
+cd relay
 git switch -c samraaj/dev
-git status --short
 ```
 
-The bundle contains one sanitized snapshot on `main` tagged `v0.3.0`. There is no hosted remote. The source directory works without Git. If you copied just that directory, start there and skip the clone.
+Use a separate branch for each change. Push with `git push -u origin HEAD` and open a pull request against `main` so the other developer can review it. The original source snapshot is tagged `v0.3.0`. Use the latest `main` for new work.
+
+If you already cloned the offline bundle, run `git remote -v` first. Replace a local bundle origin with `git remote set-url origin https://github.com/akhchandan/relay.git`, or use `git remote add origin https://github.com/akhchandan/relay.git` if you removed it. Then run `git fetch origin`. Keep any changes on a branch and merge `origin/main` before opening your pull request.
 
 ## 2. Build without sharing the Mac
 
