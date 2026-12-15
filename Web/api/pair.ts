@@ -1,0 +1,102 @@
+import { getCache, ipAddress } from "@vercel/functions"
+import { createHash } from "node:crypto"
+
+// Short-lived rendezvous only. The capability in the URL fragment and the
+// plaintext descriptions stay in the browsers. A room can never authorize input.
+const db = getCache({ namespace: "pd2" })
+const reply = (value: object, status = 200) =>
+  Response.json(value, { status, headers: { "cache-control": "no-store" } })
+type Room = { expire: number; owner: string }
+const hash = (value: string) => createHash("sha256").update(value).digest("hex")
+const isToken = (t: unknown) => typeof t === "string" && /^[0-9a-f]{64}$/.test(t)
+const limits = new Map<string, number>()
+let minute = -1
+function limited(req: Request, key: string, max: number) {
+  const now = Math.floor(Date.now() / 60000)
+  if (minute !== now) {
+    limits.clear()
+    minute = now
+  }
+  const k = key + (ipAddress(req) || "dev")
+  const count = (limits.get(k) || 0) + 1
+  limits.set(k, count)
+  return count > max
+}
+export default {
+  async fetch(req: Request): Promise<Response> {
+    if (req.method !== "POST") return reply({}, 405)
+    if (
+      req.headers.get("origin") !== new URL(req.url).origin ||
+      req.headers.get("content-type") !== "application/json"
+    )
+      return reply({}, 403)
+    if (Number(req.headers.get("content-length")) > 48000 || limited(req, "all", 540)) return reply({}, 429)
+    const raw = await req.text()
+    if (raw.length > 48000) return reply({}, 413)
+    let body
+    try {
+      body = JSON.parse(raw)
+    } catch {
+      return reply({}, 400)
+    }
+    if (!isToken(body?.id)) return reply({}, 400)
+    const { id, action, slot, box, owner } = body
+    const key = (name: string) => id + "-" + name
+    const room = (await db.get(key("room"))) as Room | null
+    if (action === "create") {
+      if (!isToken(owner) || room) return reply({}, 409)
+      if (limited(req, "open", 24)) return reply({}, 429)
+      await db.set(
+        key("room"),
+        { expire: Date.now() + 300000, owner: hash(owner) },
+        { ttl: 300, name: "invite" },
+      )
+      return reply({ ok: true, relay: !!(process.env.TURN_KEY_ID && process.env.TURN_KEY_API_TOKEN) })
+    }
+    if (!room || Date.now() >= room.expire) return reply({}, 410)
+    if (action === "end") {
+      if (!isToken(owner) || room.owner !== hash(owner)) return reply({}, 403)
+      await Promise.all(["room", "hello", "offer", "answer", "relay"].map((slot) => db.delete(key(slot))))
+      return reply({ ok: true })
+    }
+    if (action === "relay") {
+      const keyId = process.env.TURN_KEY_ID,
+        secret = process.env.TURN_KEY_API_TOKEN
+      if (!keyId || !secret || !isToken(owner) || room.owner !== hash(owner)) return reply({}, 403)
+      if (limited(req, "relay", 4) || !(await db.get(key("hello"))) || (await db.get(key("relay"))))
+        return reply({}, 429)
+      await db.set(key("relay"), true, { ttl: 300, name: "relay" })
+      // Ephemeral TURN username/password only. The service token never leaves this function.
+      const result = await fetch(
+        "https://rtc.live.cloudflare.com/v1/turn/keys/" +
+          encodeURIComponent(keyId) +
+          "/credentials/generate-ice-servers",
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
+          body: JSON.stringify({ ttl: 7200 }),
+          signal: AbortSignal.timeout(4000),
+        },
+      )
+      if (!result.ok) return reply({}, 502)
+      const { iceServers } = await result.json()
+      return reply({ iceServers })
+    }
+    if (slot !== "hello" && slot !== "offer" && slot !== "answer") return reply({}, 400)
+    const field = slot as "hello" | "offer" | "answer"
+    // Each phase has one writer. Never overwrite another phase with a stale copy
+    // of the whole room when the edge hands successive requests to different instances.
+    const existing = await db.get(key(field))
+    if (action === "read") return reply({ box: existing || null })
+    if (action !== "send" || typeof box !== "string" || !/^[a-zA-Z0-9+/=]{40,46000}$/.test(box))
+      return reply({}, 400)
+    if (field === "hello" && box.length > 320) return reply({}, 400)
+    if (field === "offer" && (!isToken(owner) || room.owner !== hash(owner))) return reply({}, 403)
+    if (existing) return existing === box ? reply({ ok: true }) : reply({}, 409)
+    await db.set(key(field), box, {
+      ttl: Math.max(1, Math.ceil((room.expire - Date.now()) / 1000)),
+      name: "invite",
+    })
+    return reply({ ok: true })
+  },
+}
