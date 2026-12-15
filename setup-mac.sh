@@ -17,6 +17,7 @@ if [[ ! -f "$driver" ]]; then
   echo "57b540f27a3e29c37e310e01bee0fdfab76733087e47f997ef9dccf851400dcf  $tmp" | shasum -a 256 -c -
   mv "$tmp" "$driver"
 fi
+echo "57b540f27a3e29c37e310e01bee0fdfab76733087e47f997ef9dccf851400dcf  $driver" | shasum -a 256 -c -
 pkgutil --check-signature "$driver" | grep -F 'Developer ID Installer: Existential Audio Inc. (Q5C99V536K)' >/dev/null
 out=$(mktemp -d "$root/dist/release.XXXXXX")
 bash Mac/build.sh "$driver" "$out" "${POCKETDIVE_SIGNER:--}"

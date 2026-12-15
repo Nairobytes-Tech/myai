@@ -126,7 +126,7 @@ struct Panel: View {
   @ViewBuilder private var microphoneConsent: some View {
     heading("Use your iPhone mic", "mic")
     if let text = MicrophoneSetup.license, MicrophoneSetup.validBundle {
-      detail("The included audio driver needs admin approval and a Mac restart.")
+      detail("Pocketdive downloads BlackHole 2ch from Existential Audio. Setup needs admin approval and a Mac restart.")
       Button { terms.toggle() } label: {
         Label(terms ? "Hide license" : "View license", systemImage: terms ? "chevron.up" : "chevron.down")
           .font(.system(size: 13, weight: .medium))

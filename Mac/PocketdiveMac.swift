@@ -606,7 +606,7 @@ func makeCode(_ invitation: String) -> NSImage? {
         self.model.stop()
         guard m.testSetup() else { print("FAIL: menu setup"); exit(1) }
         print("PASS: simulated stop confirmation, permission change and menu layout")
-        print(ok ? "PASS: helper, pipe, QR, artwork, microphone package and license" : "FAIL")
+        print(ok ? "PASS: helper, pipe, QR, artwork, microphone license and no bundled installer" : "FAIL")
         guard ok else { exit(1) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
           print("FAIL: browser voice timeout")

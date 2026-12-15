@@ -13,20 +13,21 @@ app="$tmp/Pocketdive.app"
 c="$app/Contents"
 mkdir -p "$c"/{MacOS,Helpers,Resources} "$tmp/Pocketdive.iconset"
 cp Info.plist "$c/"
-# Preserve the signed component package. The app displays its original terms
-# before an optional, user-initiated installation on first use.
+# Extract only the terms. The app fetches the pinned installer after consent.
 pkgutil --expand "$driver" "$tmp/vendor"
-cp "$driver" "$c/Resources/BlackHole2ch.pkg"
 cp "$tmp/vendor/Resources/LICENSE" "$c/Resources/MicrophoneLicense.txt"
 cp ../Web/public/sky.webp "$c/Resources/"
 cp ../ThirdParty.txt "$c/Resources/"
+if [[ -f ../LICENSE ]]; then cp ../LICENSE "$c/Resources/PocketdiveLicense.txt"; fi
 cp Icon.swift.txt "$tmp/icon.swift"
 swift "$tmp/icon.swift" "$tmp/Pocketdive.iconset"
 iconutil -c icns "$tmp/Pocketdive.iconset" -o "$c/Resources/Pocketdive.icns"
 (cd ../Host && go build -trimpath -o "$c/Helpers/pocketdive-host" .)
 swiftc -O -target arm64-apple-macos14 *.swift -o "$c/MacOS/Pocketdive"
-codesign --force --sign "$signer" --timestamp=none --identifier local.pocketdive.mac.helper "$c/Helpers/pocketdive-host"
-codesign --force --sign "$signer" --timestamp=none "$app"
+sign_flags=(--timestamp=none)
+if [[ "$signer" != "-" ]]; then sign_flags=(--timestamp --options runtime); fi
+codesign --force --sign "$signer" "${sign_flags[@]}" --identifier local.pocketdive.mac.helper "$c/Helpers/pocketdive-host"
+codesign --force --sign "$signer" "${sign_flags[@]}" "$app"
 codesign --verify --deep --strict "$app"
 # File providers may attach FinderInfo to loose app bundles in synced folders.
 # The archive preserves the signature from the clean temporary build.
@@ -36,6 +37,7 @@ ditto "$app" "$out/Pocketdive.app"
 ditto -x -k "$out/Pocketdive-Mac.zip" "$tmp/check"
 restored="$tmp/check/Pocketdive.app"
 codesign --verify --deep --strict "$restored"
-cmp "$driver" "$restored/Contents/Resources/BlackHole2ch.pkg"
+[[ -z "$(find "$restored" -name '*.pkg' -print -quit)" ]]
+cmp ../ThirdParty.txt "$restored/Contents/Resources/ThirdParty.txt"
 cmp "$tmp/vendor/Resources/LICENSE" "$restored/Contents/Resources/MicrophoneLicense.txt"
-echo "Verified the Pocketdive app archive and included microphone component"
+echo "Verified the Pocketdive app archive and microphone terms without redistributing the installer"
