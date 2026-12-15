@@ -6,13 +6,15 @@
 
 ## Set up once
 
-1. On an Apple silicon Mac running macOS 14 or newer, run **Pocketdive-Installer.pkg**. It includes the app and the phone microphone component. You’ll need administrator approval and a restart. This is a private development build. [Build it from source](HANDOFF.md).
-2. Open **Pocketdive** from Applications. If prompted, open [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) in ChatGPT and finish setup.
-3. Grant Screen Recording to share your displays. Allow Accessibility so Pocketdive can operate Skydive’s voice button. Reopen Pocketdive if macOS asks. While voice setup is pending, you can choose **Continue with screen and camera** after granting screen access.
+Open **Pocketdive.app** on an Apple silicon Mac running macOS 14 or newer. If you have **Pocketdive-Mac.zip**, unzip it and move the app to Applications. This is a [private development build](HANDOFF.md).
+
+- Open [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) in ChatGPT if prompted. Allow **Screen Recording** to see your displays.
+- For voice, choose **Agree & Install** only if prompted. The included microphone needs administrator approval and a restart on first install. **View license** shows the full terms.
+- Allow **Accessibility** so Pocketdive can control Skydive’s mic. You can also **Continue without voice** to use just your screens and camera.
 
 ## Connect
 
-Click Pocketdive in the Mac menu bar. Scan the QR with your iPhone camera and tap the link. Keep the menu open until the connection starts. **Anyone who scans the code can see your displays.** Closing the menu before pairing cancels that code.
+Click the parachute in the Mac menu bar. Scan the QR with your iPhone camera and tap the link. Keep the menu open until the connection starts. **Anyone who scans the code can see your displays.** Closing the menu before pairing cancels that code.
 
 The main display opens automatically. Tap a screen to switch displays. Turn your phone sideways for a wider view with controls on the right. Pinch to zoom, drag to pan or double-tap to fill. For a newly attached display, reconnect. Keep your Mac awake and the browser tab in the foreground.
 
