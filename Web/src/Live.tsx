@@ -4,6 +4,7 @@ import {
   Camera,
   CameraOff,
   CircleHelp,
+  CircleStop,
   Maximize,
   Minimize,
   FlipHorizontal,
@@ -395,6 +396,28 @@ export function Phone(props: LiveProps) {
     window.addEventListener("keydown", key)
     return () => window.removeEventListener("keydown", key)
   }, [link])
+  const canStop = s.listening !== "off" && s.listening !== "idle"
+  const stopping = s.listening === "stopping"
+  const status =
+    s.listening === "unknown"
+      ? s.microphone
+        ? "Check Skydive on Mac"
+        : "Phone muted · Check Skydive"
+      : stopping
+        ? "Stopping mic…"
+        : s.listening === "stopped"
+          ? "Skydive mic off"
+          : s.listening === "starting"
+            ? "Starting Skydive…"
+            : s.listening === "listening"
+              ? "Skydive is listening"
+              : s.microphone
+                ? s.route
+                  ? "Microphone on"
+                  : "Mic on · Set up voice on Mac"
+                : s.route
+                  ? "Talk to Skydive"
+                  : "Set up voice on Mac"
   const item = s.screen.find((s) => s.mid === mid) || s.screen[0]
   return (
     <main className="phone">
@@ -457,27 +480,39 @@ export function Phone(props: LiveProps) {
       </div>
       <section className="console">
         <button className="voiceStatus" onClick={() => show("audio")}>
-          {s.route ? <Mic size={16} /> : <CircleHelp size={16} />}
-          {s.microphone
-            ? s.route
-              ? "Microphone on"
-              : "Mic on · Set up voice on Mac"
-            : s.route
-              ? "Talk to Skydive"
-              : "Set up voice on Mac"}
+          {!s.route ? (
+            <CircleHelp size={16} />
+          ) : canStop && !s.microphone ? (
+            <MicOff size={16} />
+          ) : (
+            <Mic size={16} />
+          )}
+          <span role="status">{status}</span>
           {s.microphone && <Meter track={s.microphone} />}
         </button>
-        <div className="toolbar">
+        <div className={"toolbar" + (canStop ? " withStop" : "")}>
           <button
             className={"talk" + (s.microphone ? " active" : "")}
             aria-label={s.microphone ? "Mute" : "Unmute"}
             aria-pressed={!!s.microphone}
-            disabled={!!s.busy}
+            disabled={stopping || (!!s.busy && !(canStop && s.microphone))}
             onClick={() => link.toggle("microphone")}
           >
             {s.microphone ? <Mic /> : <MicOff />}
             {s.microphone ? "Mute" : "Unmute"}
           </button>
+          {canStop && (
+            <button
+              className="stopListening"
+              aria-label="Stop listening"
+              title="Stop listening"
+              disabled={stopping || s.busy === "microphone"}
+              onClick={link.stopListening}
+            >
+              <CircleStop />
+              {stopping ? "Stopping…" : "Stop listening"}
+            </button>
+          )}
           <button
             className={s.camera ? "active" : ""}
             aria-label="Camera"

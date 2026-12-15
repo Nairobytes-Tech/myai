@@ -1373,3 +1373,78 @@ h3 svg {
   background: #e2f9f0;
   color: #175e42;
 }
+/* The separate stop stays available after muting, including in expanded view. */
+.toolbar.withStop .talk {
+  flex: 1.35;
+  gap: 6px;
+}
+.toolbar.withStop .stopListening {
+  background: #472737;
+  color: #ffd3d6;
+  flex: 1.25;
+}
+.toolbar.withStop .stopListening:active {
+  background: #623443;
+}
+.phone:has(.full) .toolbar.withStop .stopListening {
+  flex: none;
+}
+.phone:has(.full) .console:has(.withStop) .voiceStatus {
+  position: fixed;
+  z-index: 14;
+  left: max(15px, env(safe-area-inset-left));
+  bottom: calc(65px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: row;
+  background: #0b192dee;
+  border-radius: 16px;
+  padding: 0 12px;
+  min-height: 32px;
+  max-width: calc(100vw - 32px);
+  font-size: 12px;
+}
+.phone:has(.full) .console .voiceStatus .meter {
+  display: none;
+}
+@media (max-width: 365px) {
+  .phone:has(.full) .toolbar.withStop .talk {
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+    flex: none;
+  }
+  .toolbar.withStop .talk {
+    flex-direction: column;
+    font-size: 14px;
+  }
+}
+@media (orientation: landscape) and (max-height: 650px) {
+  .console .toolbar.withStop {
+    gap: 4px;
+  }
+  .console .toolbar.withStop button {
+    min-height: 44px;
+    font-size: 13px;
+    gap: 4px;
+    flex: none;
+  }
+  .console .toolbar.withStop .stopListening {
+    font-size: 12px;
+  }
+}
+@media (orientation: landscape) and (max-height: 369px) {
+  .phone:not(:has(.full)) .console:has(.withStop) .voiceStatus {
+    position: absolute;
+    display: flex;
+    left: max(9px, env(safe-area-inset-left));
+    bottom: max(9px, env(safe-area-inset-bottom));
+    z-index: 3;
+    background: #0b192dee;
+    border-radius: 18px;
+    padding: 4px 12px;
+    font-size: 12px;
+  }
+  .phone .console:has(.withStop) {
+    padding-block: 2px;
+  }
+}

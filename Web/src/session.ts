@@ -1,4 +1,4 @@
-import { Pocket } from "./pocket"
+import { Pocket, type ListeningState } from "./pocket"
 import { Invite } from "./pair"
 import { VoiceBridge, type VoiceStatus } from "./voice"
 
@@ -18,6 +18,7 @@ export type State = {
   microphone?: MediaStreamTrack
   busy: string
   route: string
+  listening: ListeningState
   voice: VoiceStatus
 }
 type Item = Omit<Screen, "track">
@@ -33,6 +34,7 @@ const init = (phone: boolean): State => ({
   screen: [],
   busy: "",
   voice: "off",
+  listening: "off",
   route: "",
 })
 export const stopped = (track?: MediaStreamTrack) => track?.stop()
@@ -87,10 +89,11 @@ export class Session {
       () => this.end("Your Mac ended the session."),
       this.interrupted,
       () => {
-        this.pocket?.stopMic()
+        this.pocket?.stopMic(true)
         stopped(this.state.microphone)
         this.patch({ microphone: undefined, alert: "Your microphone paused. Tap Unmute to resume." })
       },
+      (listening) => this.patch({ listening }),
     )
   }
   private interrupted = () => {
@@ -121,7 +124,7 @@ export class Session {
   private keepAwake = async () => {
     if (document.hidden && this.phone) {
       ++this.mediaVersion
-      this.pocket?.stopMic()
+      this.pocket?.stopMic(!!this.state.microphone)
       this.pocket?.stopCamera()
       // iOS may suspend background tabs. Stop local capture before suspension.
       for (const kind of ["microphone", "camera"] as const) {
@@ -422,7 +425,26 @@ export class Session {
   private announce() {
     this.send({ type: "feed", camera: !!this.state.camera, microphone: !!this.state.microphone })
   }
+  stopListening = () => {
+    if (
+      this.closed ||
+      !this.pocket ||
+      this.state.phase !== "live" ||
+      this.state.listening === "off" ||
+      this.state.listening === "idle" ||
+      this.state.listening === "stopping"
+    )
+      return
+    // The browser mic is cut immediately, including when a camera request
+    // is pending. This never starts a track and never ends the screen session.
+    stopped(this.state.microphone)
+    this.patch({ microphone: undefined, alert: "" })
+    this.pocket.stopMic(true)
+  }
   toggle = async (kind: "camera" | "microphone", flip = false) => {
+    if (kind === "microphone" && this.state.listening === "stopping") return
+    if (kind === "microphone" && this.state.microphone && this.state.listening !== "off")
+      return this.stopListening()
     if (!this.phone || this.state.busy || this.state.phase !== "live") return
     const version = this.mediaVersion
     const sender = this.senders[kind]
@@ -477,7 +499,8 @@ export class Session {
       }
       track.onended = () => {
         if (this.state[kind] === track) {
-          stopNative()
+          if (kind === "microphone" && direct) direct.stopMic(true)
+          else stopNative()
           this.patch({ [kind]: undefined })
           this.announce()
         }

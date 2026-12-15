@@ -134,7 +134,9 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
               Skydive in the ChatGPT sidebar if it isn’t running.
             </p>
             <p className="tip">
-              Tap Mute when you’re done. Other Mac apps using the microphone could hear you too.
+              Mute turns off your phone mic. With mic sync on, it also asks Skydive to stop. Tap Stop
+              listening to try again, even while muted. Look for “Skydive mic off.” Other Mac apps using the
+              microphone could hear you while you talk.
             </p>
           </>
         )}

@@ -1,7 +1,11 @@
 // One scan from the menu app. JPEG frames and PCM stay inside WebRTC.
 // A frame is requested after the previous one decodes, bounding latency on
 // slower networks. Camera images and audio never go to the pairing service.
+export type ListeningState = "off" | "idle" | "starting" | "listening" | "stopping" | "stopped" | "unknown"
 export class Pocket {
+  private sync = false
+  private pendingStop = ""
+  private statusTimer?: number
   private control?: RTCDataChannel
   private images?: RTCDataChannel
   private ready = false
@@ -24,6 +28,7 @@ export class Pocket {
     private end: () => void,
     private lost: () => void,
     private muted: () => void,
+    private status: (state: ListeningState) => void,
   ) {}
   bind(channel: RTCDataChannel) {
     if (this.closed) return channel.close()
@@ -41,6 +46,22 @@ export class Pocket {
         if (data === "ended" || data === "audio-error") return this.end()
         try {
           const msg = JSON.parse(data)
+          if (this.live && this.sync && msg.type === "skydive") {
+            if (msg.state === "listening" && this.mic && !this.pendingStop) {
+              clearTimeout(this.statusTimer)
+              this.status("listening")
+            } else if (
+              !this.mic &&
+              this.pendingStop &&
+              msg.id === this.pendingStop &&
+              (msg.state === "stopped" || msg.state === "unknown")
+            ) {
+              this.pendingStop = ""
+              clearTimeout(this.statusTimer)
+              this.status(msg.state)
+            }
+            return
+          }
           if (
             !this.live &&
             msg.type === "welcome" &&
@@ -54,6 +75,8 @@ export class Pocket {
               if (Date.now() - this.lastPong > 15000) this.lost()
               else this.send("ping")
             }, 4000)
+            this.sync = msg.voice === true && msg.sync === true
+            this.status(this.sync ? "idle" : "off")
             this.welcome(msg.count, msg.voice === true, msg.resume)
           }
         } catch {
@@ -135,16 +158,38 @@ export class Pocket {
       .createMediaStreamSource(new MediaStream([track]))
       .connect(node)
       .connect(ctx.destination)
+    if (this.sync) {
+      this.pendingStop = ""
+      this.awaitStatus("starting")
+    }
   }
-  stopMic() {
+  private awaitStatus(state: "starting" | "stopping") {
+    clearTimeout(this.statusTimer)
+    this.status(state)
+    this.statusTimer = window.setTimeout(() => {
+      if (!this.closed) this.status("unknown")
+    }, 6500)
+  }
+  stopMic(verify = false) {
+    // A background tab may be muted already. Keep the pending stop timeout.
+    if (this.closed || verify || this.mic) clearTimeout(this.statusTimer)
+    const wasLive = !!this.mic
     if (this.mic) {
       this.mic.port.onmessage = null
       this.mic.disconnect()
       this.mic = undefined
-      this.send("mute")
     }
     void this.ctx?.close()
     this.ctx = undefined
+    if (verify && this.sync && !this.closed) {
+      // Match the reply to this stop, including retries after the mic is off.
+      const id = crypto.getRandomValues(new Uint32Array(1))[0] || 1
+      this.pendingStop = String(id)
+      this.awaitStatus("stopping")
+      this.send("stop-listening " + this.pendingStop)
+    } else if (wasLive) {
+      this.send("mute")
+    }
   }
   async startCamera(track: MediaStreamTrack) {
     const video = (this.source = document.createElement("video"))
