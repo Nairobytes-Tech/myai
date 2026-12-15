@@ -96,6 +96,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
   }
   var status: String {
+    if recovering { return "Waiting for iPhone" }
     if pocket { return connected ? "iPhone connected" : "Pair iPhone" }
     if browser { return connected ? "Browser connected" : "Connecting" }
     return running ? (connected ? "Connected" : "Sharing") : "Off"
@@ -432,10 +433,6 @@ func makeCode(_ invitation: String) -> NSImage? {
         if pocket {
           guard popoverOpen, value == "pocket" else { stop(); return }
           connected = true
-          if !testMode {
-            activeSession = ProcessInfo.processInfo.beginActivity(
-              options: [.idleSystemSleepDisabled], reason: "Pocketdive phone session")
-          }
           qr = nil
           pairing = false
           rotate?.cancel()
@@ -446,6 +443,10 @@ func makeCode(_ invitation: String) -> NSImage? {
             do { try self.input?.fileHandleForWriting.write(contentsOf: Data("visible\n".utf8)) }
             catch { self.stop() }
           }
+        }
+        if !testMode && (pocket || browser) && activeSession == nil {
+          activeSession = ProcessInfo.processInfo.beginActivity(
+            options: [.idleSystemSleepDisabled], reason: "Pocketdive phone session")
         }
         peer = browser || pocket ? "iPhone browser" : "iPhone · " + value
         connected = true

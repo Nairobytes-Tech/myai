@@ -40,10 +40,88 @@ async function compare(a: Description, b: Description) {
   const hash = await crypto.subtle.digest("SHA-256", enc.encode(fingerprints.join("/")))
   return String(new DataView(hash).getUint32(0) % 1000000).padStart(6, "0")
 }
-export class Invite {
-  constructor(private recovering = false) {}
-  private id = ""
+export const newSecret = () =>
+  base64(crypto.getRandomValues(new Uint8Array(32)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .slice(0, 43)
+export const isSecret = (key: unknown): key is string =>
+  typeof key === "string" && /^[a-zA-Z0-9_-]{43}$/.test(key)
+type Slot = Field | "wake" | "close"
+
+class Envelope {
+  protected id = ""
   private key!: CryptoKey
+  protected async setup(secret: string) {
+    if (!isSecret(secret)) throw Error("Incomplete link. Scan the QR code again.")
+    const raw = bytesFrom(secret)
+    this.id = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)))
+    this.key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"])
+  }
+
+  protected async seal(field: Slot, value: unknown) {
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const cipher = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: enc.encode(field) },
+      this.key,
+      enc.encode(JSON.stringify(value)),
+    )
+    return base64(new Uint8Array([...iv, ...new Uint8Array(cipher)]))
+  }
+  protected async unseal(field: Slot, box: string) {
+    const data = bytesFrom(box)
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: data.slice(0, 12), additionalData: enc.encode(field) },
+      this.key,
+      data.slice(12),
+    )
+    return JSON.parse(new TextDecoder().decode(plain))
+  }
+}
+
+// Only peers that already completed an approved connection know this key.
+// A failed attempt cannot consume the grant. Each attempt has its own
+// AES key, nonce, SDP exchange, expiry and (on enrolled Macs) TURN request.
+export class Recovery extends Envelope {
+  private initialized: Promise<void>
+  constructor(readonly secret: string) {
+    super()
+    this.initialized = this.setup(secret)
+  }
+  private async signal(slot?: "wake" | "close", value?: string, signal?: AbortSignal) {
+    await this.initialized
+    const box = slot ? await this.seal(slot, value) : undefined
+    const res = await fetch("/api/pair", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ action: "resume", id: this.id, slot, box }),
+      keepalive: slot === "close",
+      signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])]),
+    })
+    if (!res.ok) throw Error("Reconnect unavailable")
+    return res.json()
+  }
+  close() {
+    void this.signal("close", "end").catch(() => {})
+  }
+  async wake(signal: AbortSignal) {
+    const key = newSecret()
+    await this.signal("wake", key, signal)
+    return key
+  }
+  async read(signal: AbortSignal) {
+    const { box, closed } = await this.signal(undefined, undefined, signal)
+    if (closed && (await this.unseal("close", closed).catch(() => null)) === "end") return "end"
+    const key = box && (await this.unseal("wake", box).catch(() => null))
+    return isSecret(key) && key !== this.secret ? key : undefined
+  }
+}
+
+export class Invite extends Envelope {
+  constructor(private recovering = false) {
+    super()
+  }
   private owner = token()
   private abort = new AbortController()
   private created = false
@@ -89,7 +167,7 @@ export class Invite {
         if (closing) break
         if (hello && response.status === 410) {
           // On a network change, the phone can detect the outage first.
-          // The session's two-minute recovery timer aborts these requests.
+          // The current attempt owns this wait and cancels it on retry.
           if (!this.recovering && attempt >= retryDelays.length) break
           await delay(this.recovering ? 1100 : retryDelays[attempt])
           continue
@@ -107,45 +185,30 @@ export class Invite {
     if (!response.ok) throw Error("Pairing is unavailable. Check your network and try again.")
     return response.json()
   }
-  private async setup(secret: string) {
-    if (!/^[a-zA-Z0-9_-]{43}$/.test(secret)) throw Error("Incomplete link. Scan the QR code again.")
-    const raw = bytesFrom(secret)
-    this.id = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)))
-    this.key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"])
-  }
   private async send(field: Field, value: unknown) {
-    const iv = crypto.getRandomValues(new Uint8Array(12))
-    const cipher = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: enc.encode(field) },
-      this.key,
-      enc.encode(JSON.stringify(value)),
-    )
-    await this.api("send", field, base64(new Uint8Array([...iv, ...new Uint8Array(cipher)])))
+    await this.api("send", field, await this.seal(field, value))
   }
   private async read<T>(field: Field): Promise<T> {
     for (;;) {
       this.check()
       const { box } = await this.api("read", field)
       if (box) {
-        const data = bytesFrom(box)
-        const plain = await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv: data.slice(0, 12), additionalData: enc.encode(field) },
-          this.key,
-          data.slice(12),
-        )
-        return JSON.parse(new TextDecoder().decode(plain))
+        return this.unseal(field, box)
       }
       await delay(field === "hello" ? 1900 : 500)
     }
   }
-  async open() {
-    const secret = base64(crypto.getRandomValues(new Uint8Array(32)))
-      .replaceAll("+", "-")
-      .replaceAll("/", "_")
-      .slice(0, 43)
+  async create(secret: string) {
     await this.setup(secret)
     this.turn = (await this.api("create")).turn
     this.created = true
+    // A canceled attempt may have been created while the request was in flight.
+    if (this.abort.signal.aborted) this.dispose()
+    this.check()
+  }
+  async open() {
+    const secret = newSecret()
+    await this.create(secret)
     const url = location.origin + "/#join=" + secret
     const qr = await QRCode.toDataURL(url, {
       margin: 4,
