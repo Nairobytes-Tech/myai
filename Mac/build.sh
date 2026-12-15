@@ -28,4 +28,21 @@ codesign --verify --deep --strict "$app"
 # The archive preserves the signature from the clean temporary build.
 ditto -c -k --keepParent --norsrc "$app" "$out/Pocketdive-Mac.zip"
 ditto "$app" "$out/Pocketdive.app"
-productbuild --component "$app" /Applications --identifier local.relay.mac.installer --version 0.4.0 "$out/Pocketdive-Installer.pkg"
+# Keep the verified vendor payload, scripts, receipt and license intact.
+# This is a local development installer. Distribution requires signing and review.
+pkgutil --expand "$driver" "$tmp/vendor"
+mkdir -p "$tmp/resources"
+cp "$tmp/vendor/Resources/LICENSE" "$tmp/resources/"
+cp welcome.html "$tmp/resources/"
+pkgutil --flatten "$tmp/vendor/BlackHole.pkg" "$tmp/BlackHole.pkg"
+pkgbuild --component "$app" --install-location /Applications \
+  --identifier local.relay.mac.installer --version 0.4.0 "$tmp/App.pkg"
+productbuild --distribution Distribution.xml --resources "$tmp/resources" \
+  --package-path "$tmp" "$out/Pocketdive-Installer.pkg"
+pkgutil --expand "$out/Pocketdive-Installer.pkg" "$tmp/check"
+for part in Payload Scripts Bom PackageInfo; do
+  diff -r "$tmp/vendor/BlackHole.pkg/$part" "$tmp/check/BlackHole.pkg/$part"
+done
+cmp "$tmp/vendor/Resources/LICENSE" "$tmp/check/Resources/LICENSE"
+grep -q 'onConclusion="RequireRestart"' "$tmp/check/Distribution"
+echo "Verified Pocketdive and bundled phone microphone driver"
