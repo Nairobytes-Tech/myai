@@ -5,7 +5,7 @@ import Foundation
 // per-install capability, never a Cloudflare token or a QR credential.
 enum TurnAccess {
   private static let name = "privateTurnAccess"
-  private static let defaults = UserDefaults(suiteName: "local.pocketdive.mac")!
+  private static let defaults = UserDefaults.standard
   static var access: String? { defaults.string(forKey: name) }
 
   static func enrollmentID() -> String {
