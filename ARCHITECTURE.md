@@ -9,15 +9,15 @@ The native endpoint rejects browser origins and requires a bearer header and an 
 ## The default path
 
 1. **Open the menu.** The Mac checks Skydive, microphone setup and macOS permissions. The user can opt into a screen and camera session while voice is unavailable. Swift enumerates the active displays, main display first, and gives the helper that list.
-2. **Scan once.** The helper creates a short-lived room and the menu renders the private Safari URL. A one-use 256-bit key stays in the URL fragment. The phone removes it from the address bar. Anyone with the code can join, so the user must keep the menu private. Unused codes rotate after 105 seconds. Closing the menu before connecting terminates the helper.
+2. **Scan once.** The helper creates a short-lived room and the menu renders the private browser link. A one-use 256-bit key stays in the URL fragment. The phone removes it from the address bar. Anyone with the code can join, so the user must keep the menu private. Unused codes rotate after 105 seconds. Closing the menu before connecting terminates the helper.
 3. **Negotiate WebRTC.** The helper and phone exchange encrypted descriptions through the Vercel pairing API. The room ID is a SHA-256 digest of the key. AES-GCM binds messages to their slot, and both peers check a random nonce. Vercel serves the web client and temporarily stores ciphertext, an expiry and a hash of a separate owner token. Pairing has a two-minute deadline. The host requests room deletion after exchanging descriptions. Cache entries expire after five minutes. Vercel and other network providers can see connection metadata.
 4. **Start viewing.** After WebRTC establishes both data channels and the phone confirms readiness, the Mac removes the QR, closes the menu and authorizes capture through the helper’s private pipe. The main display appears automatically. Switching sends a list index. The helper checks the index against the approved list, then captures that display with ScreenCaptureKit. A new monitor requires a fresh connection.
-5. **Handle a lost connection.** The Mac gives the phone a new one-use key over the live encrypted channel. The paired Safari page keeps the key only in memory. Transport loss or a control gap over 20 seconds stops capture and starts a fresh negotiation with that key. The peers have up to two minutes to rejoin. Each successful connection rotates the key. The microphone and camera stay off until explicitly enabled. A microphone gap over two seconds also triggers mute.
+5. **Handle a lost connection.** The Mac gives the phone a new one-use key over the live encrypted channel. The paired phone browser keeps the key only in memory. Transport loss or a control gap over 20 seconds stops capture and starts a fresh negotiation with that key. The peers have up to two minutes to rejoin. Each successful connection rotates the key. The microphone and camera stay off until explicitly enabled. A microphone gap over two seconds also triggers mute.
 6. **End the session.** Close on either device, lock the Mac, let the Mac sleep or quit Pocketdive. Closing the parent pipe stops the helper. The two-hour session limit includes reconnections. The app attempts to mute Skydive and restore the previous input on disconnect.
 
 ## What each path supports
 
-| | Menu QR → Safari | Desktop website → Safari | Private iPhone app |
+| | Menu QR → phone browser | Desktop website → phone browser | Private iPhone app |
 | --- | --- | --- | --- |
 | Mac side | Menu app with bundled helper | Desktop Chrome tab, optional local voice connection | Menu app with private sharing |
 | Pairing | Single-use QR and open menu | Five-minute QR, six matching digits and Mac approval | Reusable R1 invitation, certificate pin and device Keychain |
@@ -30,9 +30,9 @@ The menu runs one helper at a time. The desktop website is an independent fallba
 
 ## Screens, voice and camera
 
-The menu path uses two encrypted WebRTC data channels. The display stream uses JPEG images up to 1280 pixels wide and 15 frames per second. The phone asks for a frame when the prior one decodes. Phone camera images are scaled to 840 pixels on the long side and sent back in chunks. The Mac bounds the frame size and checks the JPEG dimensions before displaying it. The preview must be visible to Skydive. The phone camera and microphone start off and stop when Safari hides the page.
+The menu path uses two encrypted WebRTC data channels. The display stream uses JPEG images up to 1280 pixels wide and 15 frames per second. The phone asks for a frame when the prior one decodes. Phone camera images are scaled to 840 pixels on the long side and sent back in chunks. The Mac bounds the frame size and checks the JPEG dimensions before displaying it. The preview must be visible to Skydive. The phone camera and microphone start off and stop when the phone browser hides the page.
 
-An AudioWorklet sends 20 ms of mono 24 kHz signed 16-bit PCM per message. The Mac routes it to the included BlackHole 2ch virtual microphone. With both Talk settings enabled, Pocketdive switches the default input and tries to operate Skydive’s voice button through Accessibility. Other apps using the Mac input may hear the phone. The automation relies on English button labels and the launcher shortcut. Check Listening, mute and the restored input.
+An AudioWorklet sends 20 ms of mono 24 kHz signed 16-bit PCM per message. The Mac routes it to the included BlackHole 2ch virtual microphone. With both advanced voice settings enabled, Pocketdive switches the default input and tries to operate Skydive’s voice button through Accessibility. Other apps using the Mac input may hear the phone. The automation relies on English button labels and the launcher shortcut. Check Listening, mute and the restored input.
 
 Touch gestures only affect the phone view. All hosts reject or ignore remote keyboard and pointer operations. Skydive can act on voice. Mac audio is not streamed back to the phone.
 
@@ -40,9 +40,9 @@ Touch gestures only affect the phone view. All hosts reject or ignore remote key
 
 During an active session Pocketdive asks macOS to prevent idle system sleep. The normal screen lock still applies. Users never have to run a server or open a Mac tab for the menu path. Vercel handles pairing and reconnection. The session data flows over WebRTC. STUN helps discover routes that work across networks. When neither endpoint can reach the other directly, a [TURN server](https://webrtc.org/getting-started/turn-server) can forward encrypted packets.
 
-The production service supports [Cloudflare TURN for enrolled menu hosts](Web/README.md#cloudflare-turn). The Mac authenticates to the pairing function at room creation and again after decrypting the phone’s hello. The function checks the room owner, enrollment, presence of a hello and rate limits. It requests temporary credentials with a two-hour lifetime. The Mac includes them in the encrypted offer to Safari. Cloudflare can observe traffic metadata. The long-lived service token stays on the server. If credential issuance fails, Pocketdive can still try a direct connection.
+The production service supports [Cloudflare TURN for enrolled menu hosts](Web/README.md#cloudflare-turn). The Mac authenticates to the pairing function at room creation and again after decrypting the phone’s hello. The function checks the room owner, enrollment, presence of a hello and rate limits. It requests temporary credentials with a two-hour lifetime. The Mac includes them in the encrypted offer to the phone browser. Cloudflare can observe traffic metadata. The long-lived service token stays on the server. If credential issuance fails, Pocketdive can still try a direct connection.
 
-Pair in person before leaving and keep the same Safari page open. A change of networks can trigger automatic reconnection. Closing or reloading the tab loses the recovery key. Starting a new session requires access to the Mac. Pocketdive cannot wake or unlock it remotely.
+Pair in person before leaving and keep the same browser tab open. A change of networks can trigger automatic reconnection. Closing or reloading the tab loses the recovery key. Starting a new session requires access to the Mac. Pocketdive cannot wake or unlock it remotely.
 
 ## Verification boundaries
 

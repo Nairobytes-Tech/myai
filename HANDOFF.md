@@ -1,6 +1,6 @@
 # Pocketdive 0.4.0 · Developer handoff
 
-Start with the [Mac menu](README.md). Safari handles viewing, the camera and the microphone on iPhone. The menu app owns the WebRTC session, display list, floating camera and voice routing. The native iPhone viewer is optional. [Connection paths](ARCHITECTURE.md) explains the differences.
+Start with the [Mac menu](README.md). The phone browser handles viewing, the camera and the microphone on iPhone. The menu app owns the WebRTC session, display list, floating camera and voice routing. The native iPhone viewer is optional. [Connection paths](ARCHITECTURE.md) explains the differences.
 
 ## 1. Get a working tree
 
@@ -18,7 +18,7 @@ The app IDs, Keychain services, signing identifiers and defaults now use Pocketd
 
 ## 2. Build without sharing the Mac
 
-Use Apple silicon, macOS 14 or newer, the macOS Command Line Tools and Go 1.25 or newer. Only native iOS development needs full Xcode. See the [web guide](Web/README.md) for the Safari client and menu integration tests. The phone deployment target is iOS 18. For the simulator install an iPhone runtime in Xcode.
+Use Apple silicon, macOS 14 or newer, the macOS Command Line Tools and Go 1.25 or newer. Only native iOS development needs full Xcode. See the [web guide](Web/README.md) for the browser client and menu integration tests. The phone deployment target is iOS 18. For the simulator install an iPhone runtime in Xcode.
 
 ```sh
 xcrun --sdk macosx --show-sdk-path
@@ -38,14 +38,14 @@ If the download is unavailable, set `BLACKHOLE_PKG` to an absolute path to the o
 
 1. Quit older copies, save your work and use the single **Pocketdive-Installer.pkg** from the build folder. It installs the app in Applications and includes BlackHole 2ch as the virtual microphone. The installer needs administrator approval and a restart. For development without an audio install, use the app from Pocketdive-Mac.zip and choose **Continue with screen and camera** after granting screen access.
 2. Open Pocketdive. The menu checks for the running Skydive process. If it is missing, use **Set up Skydive** and finish in the ChatGPT sidebar. Start with Skydive muted, a physical microphone as the Mac input and your normal speakers as output.
-3. Follow the menu to grant Screen Recording and Accessibility. Reopen after any macOS quit prompt. Accessibility grants broad access. The two Talk settings are enabled by default. The integration uses English button labels and may press Control–Space to reveal Skydive. Leave **Reopen at login** off during development.
-4. With setup complete, click the menu icon, scan the code with the iPhone camera and open Safari. There is no desktop web step. Verify that the menu closes before capture, the main display appears and every connected display can be viewed. Verify a switch both ways. Test pinch, pan and double-tap without moving the Mac pointer.
+3. Follow the menu to grant Screen Recording and Accessibility. Reopen after any macOS quit prompt. Accessibility grants broad access. The two voice switches under **Settings → Advanced** are on by default. The first makes your phone the Mac input while unmuted. The second syncs Skydive’s microphone. The integration uses English button labels and may press Control–Space to reveal Skydive. Leave **Open at login** off during development.
+4. With setup complete, click the menu icon, scan the code with the iPhone camera and tap the link. There is no desktop web step. Verify that the menu closes before capture, the main display appears and every connected display can be viewed. Verify a switch both ways. Test pinch, pan and double-tap without moving the Mac pointer.
 5. Check **Camera**, flip, hide, **Unmute**, **Mute** and **Close**. Confirm Listening and input selection on the Mac while speaking. Verify restoration after mute, disconnect, screen lock and sleep. Check Skydive manually if its button cannot be found.
 6. For the alternate desktop website or native iPhone client, end the current connection and use **Settings**. Only one helper can run at a time. The [web guide](Web/README.md) explains browser approval. The native viewer uses **Use the private iPhone app** and its Sharing switch.
 
 ### Test cellular on an enrolled Mac
 
-Follow [the Cloudflare setup](Web/README.md#cloudflare-turn) once per beta Mac. Scan from Wi-Fi, then switch off Wi-Fi on the phone while keeping the same Safari page active. Keep the Mac physically secure, awake and unlocked. If the connection drops, expect capture to pause, then the screen to return within two minutes. Verify the selected route on the phone. A direct route is also possible on cellular. Confirm that voice and camera remain off after reconnection, enable them again and verify that both work. Close the session and confirm the old QR fails. The two-hour limit covers the entire session.
+Follow [the Cloudflare setup](Web/README.md#cloudflare-turn) once per beta Mac. Scan from Wi-Fi, then switch off Wi-Fi on the phone while keeping the same browser tab active. Keep the Mac physically secure, awake and unlocked. If the connection drops, expect capture to pause, then the screen to return within two minutes. Confirm the same tab still shows both screens and rotates without reconnecting. Check the selected route in the test harness. Confirm that voice and camera remain off after reconnection, enable them again and verify that both work. Close the session and confirm the old QR fails. The two-hour limit covers the entire session.
 
 ## 4. Optional native iPhone app
 
