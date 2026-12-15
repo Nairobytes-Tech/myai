@@ -28,7 +28,7 @@ struct Peer: Codable, Identifiable, Equatable {
 }
 enum Vault {
   static let query: [String: Any] = [
-    kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "local.relay.peers",
+    kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "local.pocketdive.peers",
     kSecAttrAccount as String: "devices",
   ]
   static func read() throws -> [Peer] {

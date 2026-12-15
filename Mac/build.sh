@@ -19,9 +19,9 @@ cp ../ThirdParty.txt "$c/Resources/"
 cp Icon.swift.txt "$tmp/icon.swift"
 swift "$tmp/icon.swift" "$tmp/Pocketdive.iconset"
 iconutil -c icns "$tmp/Pocketdive.iconset" -o "$c/Resources/Pocketdive.icns"
-(cd ../Host && go build -trimpath -o "$c/Helpers/relay-host" .)
+(cd ../Host && go build -trimpath -o "$c/Helpers/pocketdive-host" .)
 swiftc -O -target arm64-apple-macos14 *.swift -o "$c/MacOS/Pocketdive"
-codesign --force --sign "$signer" --timestamp=none --identifier local.relay.mac.helper "$c/Helpers/relay-host"
+codesign --force --sign "$signer" --timestamp=none --identifier local.pocketdive.mac.helper "$c/Helpers/pocketdive-host"
 codesign --force --sign "$signer" --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 # File providers may attach FinderInfo to loose app bundles in synced folders.
@@ -36,7 +36,7 @@ cp "$tmp/vendor/Resources/LICENSE" "$tmp/resources/"
 cp welcome.html "$tmp/resources/"
 pkgutil --flatten "$tmp/vendor/BlackHole.pkg" "$tmp/BlackHole.pkg"
 pkgbuild --component "$app" --install-location /Applications \
-  --identifier local.relay.mac.installer --version 0.4.0 "$tmp/App.pkg"
+  --identifier local.pocketdive.mac.installer --version 0.4.0 "$tmp/App.pkg"
 productbuild --distribution Distribution.xml --resources "$tmp/resources" \
   --package-path "$tmp" "$out/Pocketdive-Installer.pkg"
 pkgutil --expand "$out/Pocketdive-Installer.pkg" "$tmp/check"

@@ -11,7 +11,7 @@ export async function startDemo(key, automatic = false) {
     probe.once("error", reject)
     probe.listen(49877, "127.0.0.1", () => probe.close(resolve))
   })
-  const child = spawn(process.env.RELAY_TEST_HOST || "../.build/relay-host", [
+  const child = spawn(process.env.POCKETDIVE_TEST_HOST || "../.build/pocketdive-host", [
     "-panel",
     "-web-voice",
     "-demo",

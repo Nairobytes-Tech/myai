@@ -37,7 +37,7 @@ for (const mode of ["allow", "deny", "stall", "bad-frame", "parent-exit"]) {
     const [message] = await once(ws, "message")
     const confirm = JSON.parse(message.toString())
     assert.equal(confirm.stage, "confirm")
-    assert(confirm.proof === signature(secret, "relay"))
+    assert(confirm.proof === signature(secret, "mac"))
     assert(!host.events.includes("voice 1"))
     if (mode === "deny") {
       host.approve("000000")

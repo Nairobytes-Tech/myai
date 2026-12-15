@@ -19,7 +19,7 @@ if [[ ! -f "$driver" ]]; then
 fi
 pkgutil --check-signature "$driver" | grep -F 'Developer ID Installer: Existential Audio Inc. (Q5C99V536K)' >/dev/null
 out=$(mktemp -d "$root/dist/release.XXXXXX")
-bash Mac/build.sh "$driver" "$out" "${POCKETDIVE_SIGNER:-${RELAY_SIGNER:--}}"
+bash Mac/build.sh "$driver" "$out" "${POCKETDIVE_SIGNER:--}"
 if lsof -nP -iTCP:49721 -iTCP:49877 -sTCP:LISTEN >/dev/null 2>&1; then
   echo "A Pocketdive test port is in use. Leave the running host alone and run the self-test later." >&2
   exit 1

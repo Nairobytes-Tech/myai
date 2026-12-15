@@ -1,0 +1,197 @@
+// One scan from the menu app. JPEG frames and PCM stay inside WebRTC.
+// A frame is requested after the previous one decodes, bounding latency on
+// slower networks. Camera images and audio never go to the pairing service.
+export class Pocket {
+  private control?: RTCDataChannel
+  private images?: RTCDataChannel
+  private ready = false
+  private live = false
+  private selected = 0
+  private view?: HTMLImageElement
+  private url = ""
+  private parts: ArrayBuffer[] = []
+  private length = 0
+  private heartbeat?: number
+  private ctx?: AudioContext
+  private mic?: AudioWorkletNode
+  private cameraTimer?: number
+  private source?: HTMLVideoElement
+  private closed = false
+  constructor(
+    private welcome: (count: number, voice: boolean) => void,
+    private warn: (text: string) => void,
+    private end: () => void,
+  ) {}
+  bind(channel: RTCDataChannel) {
+    if (this.closed) return channel.close()
+    if (channel.label === "pocketdive" && !this.control) {
+      this.control = channel
+      channel.onmessage = ({ data }) => {
+        if (this.closed) return
+        if (data === "pong") return
+        if (data === "screen-error")
+          return this.warn("Allow screen sharing in Pocketdive on your Mac, then reconnect.")
+        if (data === "muted" || data === "audio-error") return this.end()
+        try {
+          const msg = JSON.parse(data)
+          if (
+            !this.live &&
+            msg.type === "welcome" &&
+            Number.isInteger(msg.count) &&
+            msg.count > 0 &&
+            msg.count <= 16
+          ) {
+            this.live = true
+            this.heartbeat = window.setInterval(() => this.send("ping"), 4000)
+            this.welcome(msg.count, msg.voice === true)
+          }
+        } catch {
+          this.end()
+        }
+      }
+    } else if (channel.label === "pictures" && !this.images) {
+      this.images = channel
+      channel.binaryType = "arraybuffer"
+      channel.onmessage = ({ data }) => this.image(data)
+    } else return channel.close()
+    channel.onclose = channel.onerror = () => {
+      if (!this.closed) this.end()
+    }
+    channel.onopen = () => this.hello()
+    this.hello()
+  }
+  connected() {
+    this.ready = true
+    this.hello()
+  }
+  private hello() {
+    if (this.ready && this.control?.readyState === "open" && this.images?.readyState === "open") {
+      this.ready = false
+      this.send("ready")
+    }
+  }
+  private send(msg: string) {
+    if (this.control?.readyState === "open") this.control.send(msg)
+  }
+  attach = (index: number, element: HTMLImageElement | null) => {
+    this.view = element || undefined
+    this.selected = index
+    if (element && this.live) this.send("frame " + index)
+  }
+  private image(data: ArrayBuffer) {
+    if (!(data instanceof ArrayBuffer) || data.byteLength < 3 || data.byteLength > 12290) return this.end()
+    const msg = new Uint8Array(data)
+    if (msg[0] !== this.selected || !this.view) {
+      this.parts = []
+      this.length = 0
+      return
+    }
+    this.length += data.byteLength - 2
+    if (this.length > 2097152) return this.end()
+    this.parts.push(data.slice(2))
+    if (msg[1] !== 1) return
+    const next = URL.createObjectURL(new Blob(this.parts, { type: "image/jpeg" }))
+    this.parts = []
+    this.length = 0
+    URL.revokeObjectURL(this.url)
+    this.url = next
+    const target = this.view
+    target.onload = target.onerror = () => {
+      if (target === this.view && next === this.url && !this.closed) this.send("frame " + this.selected)
+    }
+    target.src = next
+  }
+
+  // Call synchronously in the Unmute gesture, before awaiting iOS permissions.
+  prepareMic() {
+    const ctx = (this.ctx = new AudioContext())
+    return Promise.all([ctx.resume(), ctx.audioWorklet.addModule("/voice-worklet.js")])
+  }
+  startMic(track: MediaStreamTrack) {
+    const ctx = this.ctx
+    if (!ctx || ctx.state !== "running") throw Error("Microphone inactive")
+    const node = (this.mic = new AudioWorkletNode(ctx, "pocketdive-voice", {
+      channelCount: 1,
+      channelCountMode: "explicit",
+    }))
+    node.port.onmessage = ({ data }) => {
+      const ch = this.control
+      if (this.mic === node && ch?.readyState === "open" && ch.bufferedAmount < 10000) ch.send(data)
+    }
+    node.onprocessorerror = () => this.end()
+    ctx
+      .createMediaStreamSource(new MediaStream([track]))
+      .connect(node)
+      .connect(ctx.destination)
+  }
+  stopMic() {
+    if (this.mic) {
+      this.mic.port.onmessage = null
+      this.mic.disconnect()
+      this.mic = undefined
+      this.send("mute")
+    }
+    void this.ctx?.close()
+    this.ctx = undefined
+  }
+  async startCamera(track: MediaStreamTrack) {
+    const video = (this.source = document.createElement("video"))
+    video.muted = true
+    video.playsInline = true
+    video.srcObject = new MediaStream([track])
+    await video.play()
+    if (this.source !== video) return
+    const canvas = document.createElement("canvas")
+    const draw = canvas.getContext("2d")!
+    let busy = false
+    this.cameraTimer = window.setInterval(() => {
+      const channel = this.images
+      if (busy || !video.videoWidth || channel?.readyState !== "open" || channel.bufferedAmount > 32768)
+        return
+      const scale = Math.min(1, 840 / Math.max(video.videoWidth, video.videoHeight))
+      canvas.width = Math.round(video.videoWidth * scale)
+      canvas.height = Math.round(video.videoHeight * scale)
+      draw.drawImage(video, 0, 0, canvas.width, canvas.height)
+      busy = true
+      canvas.toBlob(
+        async (blob) => {
+          try {
+            if (!blob || blob.size > 360 * 1024) return
+            const data = new Uint8Array(await blob.arrayBuffer())
+            if (this.source !== video || channel.readyState !== "open") return
+            for (let offset = 0; offset < data.length; offset += 12288) {
+              const chunk = data.subarray(offset, offset + 12288)
+              const packet = new Uint8Array(chunk.length + 1)
+              packet[0] = Number(offset + chunk.length === data.length)
+              packet.set(chunk, 1)
+              channel.send(packet)
+            }
+          } finally {
+            busy = false
+          }
+        },
+        "image/jpeg",
+        0.69,
+      )
+    }, 115)
+  }
+  stopCamera() {
+    clearInterval(this.cameraTimer)
+    if (this.source) {
+      this.source.pause()
+      this.source.srcObject = null
+      this.source = undefined
+      if (this.images?.readyState === "open") this.images.send(new Uint8Array([2, 0]))
+    }
+  }
+  close() {
+    this.closed = true
+    clearInterval(this.heartbeat)
+    this.stopMic()
+    this.stopCamera()
+    this.send("bye")
+    URL.revokeObjectURL(this.url)
+    this.images?.close()
+    this.control?.close()
+  }
+}

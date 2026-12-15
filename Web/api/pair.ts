@@ -51,21 +51,21 @@ export default {
         { expire: Date.now() + 300000, owner: hash(owner) },
         { ttl: 300, name: "invite" },
       )
-      return reply({ ok: true, relay: !!(process.env.TURN_KEY_ID && process.env.TURN_KEY_API_TOKEN) })
+      return reply({ ok: true, turn: !!(process.env.TURN_KEY_ID && process.env.TURN_KEY_API_TOKEN) })
     }
     if (!room || Date.now() >= room.expire) return reply({}, 410)
     if (action === "end") {
       if (!isToken(owner) || room.owner !== hash(owner)) return reply({}, 403)
-      await Promise.all(["room", "hello", "offer", "answer", "relay"].map((slot) => db.delete(key(slot))))
+      await Promise.all(["room", "hello", "offer", "answer", "turn"].map((slot) => db.delete(key(slot))))
       return reply({ ok: true })
     }
-    if (action === "relay") {
+    if (action === "turn") {
       const keyId = process.env.TURN_KEY_ID,
         secret = process.env.TURN_KEY_API_TOKEN
       if (!keyId || !secret || !isToken(owner) || room.owner !== hash(owner)) return reply({}, 403)
-      if (limited(req, "relay", 4) || !(await db.get(key("hello"))) || (await db.get(key("relay"))))
+      if (limited(req, "turn", 4) || !(await db.get(key("hello"))) || (await db.get(key("turn"))))
         return reply({}, 429)
-      await db.set(key("relay"), true, { ttl: 300, name: "relay" })
+      await db.set(key("turn"), true, { ttl: 300, name: "turn" })
       // Ephemeral TURN username/password only. The service token never leaves this function.
       const result = await fetch(
         "https://rtc.live.cloudflare.com/v1/turn/keys/" +

@@ -35,7 +35,7 @@ extension Model {
     for stage in ["confirm", "ready"] {
       guard case .string(let text) = try await ws.receive(),
         let message = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: String],
-        message["stage"] == stage, message["proof"] == proof("relay")
+        message["stage"] == stage, message["proof"] == proof("mac")
       else { throw TestError.unexpected }
     }
     let frame = Data(repeating: 64, count: 960)

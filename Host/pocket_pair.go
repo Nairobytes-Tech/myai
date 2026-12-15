@@ -11,11 +11,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/pion/webrtc/v4"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/pion/ice/v4"
+	"github.com/pion/webrtc/v4"
 )
 
 // The menu and Safari use the same encrypted rendezvous as Web/src/pair.ts.
@@ -27,7 +29,7 @@ type pocketRoom struct {
 }
 type pocketReply struct {
 	Box        string
-	Relay      bool
+	Turn       bool
 	ICEServers []webrtc.ICEServer
 }
 
@@ -136,10 +138,10 @@ func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc
 		return nil, pairingFailed
 	}
 	emit("pairing", "1")
-	ice := []webrtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
+	servers := []webrtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
 	var extra []webrtc.ICEServer
-	if created.Relay {
-		if reply, err := r.api(ctx, "relay", "", ""); err == nil {
+	if created.Turn {
+		if reply, err := r.api(ctx, "turn", "", ""); err == nil {
 			for _, server := range reply.ICEServers {
 				for _, url := range server.URLs {
 					if !strings.HasPrefix(url, "turn:turn.cloudflare.com:") && !strings.HasPrefix(url, "turns:turn.cloudflare.com:") && !strings.HasPrefix(url, "stun:stun.cloudflare.com:") {
@@ -150,7 +152,12 @@ func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc
 			}
 		}
 	}
-	pc, e := webrtc.NewPeerConnection(webrtc.Configuration{ICEServers: append(ice, extra...)})
+	var settings webrtc.SettingEngine
+	// Safari can advertise disposable .local names. Accept incoming peer-reflexive
+	// candidates without racing a multicast lookup for those names.
+	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	api := webrtc.NewAPI(webrtc.WithSettingEngine(settings))
+	pc, e := api.NewPeerConnection(webrtc.Configuration{ICEServers: append(servers, extra...)})
 	if e != nil {
 		return nil, e
 	}

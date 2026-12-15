@@ -11,12 +11,14 @@ const web = process.env.WEBKIT === "1",
   deny = process.env.DECLINE === "1"
 const liveTab = process.env.TAB === "1"
 let localTurn
-if (process.env.RELAY_TEST_TURN) {
-  assert(/^127\.0\.0\.1:[0-9]+$/.test(process.env.RELAY_TEST_TURN) && process.env.RELAY_TEST_PASSWORD)
+if (process.env.POCKETDIVE_TEST_TURN) {
+  assert(
+    /^127\.0\.0\.1:[0-9]+$/.test(process.env.POCKETDIVE_TEST_TURN) && process.env.POCKETDIVE_TEST_PASSWORD,
+  )
   localTurn = {
-    urls: "turn:" + process.env.RELAY_TEST_TURN,
+    urls: "turn:" + process.env.POCKETDIVE_TEST_TURN,
     username: "probe",
-    credential: process.env.RELAY_TEST_PASSWORD,
+    credential: process.env.POCKETDIVE_TEST_PASSWORD,
   }
 }
 const browser = await chromium.launch({

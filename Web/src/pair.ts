@@ -46,7 +46,7 @@ export class Invite {
   private owner = token()
   private abort = new AbortController()
   private created = false
-  private relay = false
+  private turn = false
   expires = Date.now() + 300000
   private check() {
     if (this.abort.signal.aborted || Date.now() > this.expires)
@@ -61,7 +61,7 @@ export class Invite {
       slot,
       box,
       owner:
-        closing || action === "relay" || action === "create" || (action === "send" && slot === "offer")
+        closing || action === "turn" || action === "create" || (action === "send" && slot === "offer")
           ? this.owner
           : undefined,
     }
@@ -123,7 +123,7 @@ export class Invite {
       .replaceAll("/", "_")
       .slice(0, 43)
     await this.setup(secret)
-    this.relay = (await this.api("create")).relay
+    this.turn = (await this.api("create")).turn
     this.created = true
     const url = location.origin + "/#join=" + secret
     const qr = await QRCode.toDataURL(url, {
@@ -138,15 +138,15 @@ export class Invite {
     const nonce = await this.read<string>("hello")
     started()
     let iceServers: RTCIceServer[] | undefined
-    if (this.relay) {
+    if (this.turn) {
       try {
-        const result = await this.api("relay")
+        const result = await this.api("turn")
         if (Array.isArray(result.iceServers)) {
           pc.setConfiguration({ ...pc.getConfiguration(), iceServers: result.iceServers })
           iceServers = result.iceServers
         }
       } catch {
-        /* Keep direct connections available during relay outages. */
+        /* Keep direct connections available during TURN outages. */
       }
     }
     const offer = await complete(pc, await pc.createOffer())
@@ -177,7 +177,7 @@ export class Invite {
             ),
         )
       )
-        throw Error("Unexpected relay service.")
+        throw Error("Unexpected TURN service.")
       pc.setConfiguration({ ...pc.getConfiguration(), iceServers })
     }
     await pc.setRemoteDescription(offer)

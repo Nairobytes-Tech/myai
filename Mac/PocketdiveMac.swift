@@ -45,6 +45,23 @@ func makeCode(_ invitation: String) -> NSImage? {
 }
 @MainActor final class Model: ObservableObject {
   @Published var browser = false
+  @Published var pocket = false
+  @Published var pairing = false
+  @Published var privateMode = false
+  @Published var screenOK = false
+  @Published var accessOK = false
+  @Published var skydiveOK = false
+  @Published var cameraOn = false
+  @Published var ended = false
+  @Published var viewOnly = false
+  private var rotate: Task<Void, Never>?
+  let preview = PhoneCamera()
+  var popoverOpen = false
+  var closePopover: (() -> Void)?
+  var readyForQR: Bool { screenOK && (viewOnly || (skydiveOK && driver && (!autoListen || accessOK))) }
+  var needsRestart: Bool { !driver && FileManager.default.fileExists(atPath: "/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver") }
+  var offeredDisplays = 0
+
   var prompt: NSAlert?
   @Published var running = false
   @Published var connected = false
@@ -71,6 +88,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
   }
   var status: String {
+    if pocket { return connected ? "iPhone connected" : "Pair iPhone" }
     if browser { return connected ? "Browser connected" : "Connecting" }
     return running ? (connected ? "Connected" : "Sharing") : "Off"
   }
@@ -80,6 +98,10 @@ func makeCode(_ invitation: String) -> NSImage? {
   var testMode = false
   var webReady = false
   func refresh() {
+    screenOK = CGPreflightScreenCaptureAccess()
+    accessOK = AXIsProcessTrusted()
+    skydiveOK = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").isEmpty
+
     driver = Inputs.cable != nil
     login = SMAppService.mainApp.status == .enabled
     if notice.hasPrefix("Allow Screen Recording")
@@ -96,6 +118,51 @@ func makeCode(_ invitation: String) -> NSImage? {
       notice = "Restart your Mac to finish audio setup."
     }
   }
+  func openSkydiveSetup() {
+    if let chat = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
+      ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.chat") {
+      NSWorkspace.shared.open(chat)
+    } else {
+      NSWorkspace.shared.open(URL(string: "https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac")!)
+    }
+  }
+  func opened() {
+    popoverOpen = true
+    refresh()
+    if skydiveOK && driver && accessOK { viewOnly = false }
+    if child == nil {
+      ended = false
+      startPocket()
+    }
+  }
+  func dismissed() {
+    popoverOpen = false
+    if pocket && !connected { stop() }
+  }
+  func startPocket(screenOnly: Bool = false) {
+    guard popoverOpen, !privateMode, !running, !browser, !connected else { return }
+    if pocket { stop() }
+    if screenOnly { viewOnly = true }
+    guard readyForQR, child == nil else { return }
+    notice = ""
+    ended = false
+    pocket = true
+    // Enumerate all active displays, with the main display first. Never accept
+    // an arbitrary Core Graphics display ID from the network.
+    let first = CGMainDisplayID()
+    let ids = NSScreen.screens.compactMap {
+      ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+    let all = [first] + ids.filter { $0 != first }
+    offeredDisplays = all.count
+    let flags = ["-panel", "-pocket", "-displays", all.map { String($0) }.joined(separator: ",")]
+    launch(flags + (testMode ? ["-demo"] : []) + (viewOnly ? ["-no-voice"] : []))
+  }
+  func privateSharing(_ active: Bool) {
+    if pocket && !connected { stop() }
+    privateMode = active
+    if !active { startPocket() }
+  }
   func installDriver() {
     guard !driver, let url = Bundle.main.url(forResource: "BlackHole2ch", withExtension: "pkg")
     else { return }
@@ -111,6 +178,7 @@ func makeCode(_ invitation: String) -> NSImage? {
       let key = u.fragment, key.utf8.count == 64,
       key.allSatisfy({ $0.isASCII && $0.isHexDigit })
     else { return }
+    if pocket && !connected { stop() }
     guard child == nil else {
       showMessage("Pocketdive is busy", "End your current session or switch off private sharing before connecting Pocketdive.")
       return
@@ -165,6 +233,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
   }
   func clearSession() {
+    preview.hide()
+    cameraOn = false
     voice = false
     route()
     level = 0
@@ -174,6 +244,10 @@ func makeCode(_ invitation: String) -> NSImage? {
     updateIcon?()
   }
   func stop() {
+    rotate?.cancel()
+    rotate = nil
+    pairing = false
+    pocket = false
     let p = child
     child = nil
     try? input?.fileHandleForWriting.close()
@@ -205,7 +279,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     let p = Process()
     let pipe = Pipe()
     let control = Pipe()
-    p.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/relay-host")
+    p.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/pocketdive-host")
     p.arguments = arguments
     p.standardOutput = pipe
     p.standardInput = control
@@ -213,6 +287,13 @@ func makeCode(_ invitation: String) -> NSImage? {
     p.terminationHandler = { [weak self] task in
       Task { @MainActor in
         guard let self, self.child === task else { return }
+        if self.pocket {
+          let joined = self.connected
+          self.stop()
+          self.ended = true
+          if !joined && self.notice.isEmpty { self.notice = "Couldn’t pair. Check your connection and try again." }
+          return
+        }
         let web = self.browser
         self.stop()
         if web { return }
@@ -225,21 +306,52 @@ func makeCode(_ invitation: String) -> NSImage? {
       child = p
       input = control
       if let key { try control.fileHandleForWriting.write(contentsOf: Data((key + "\n").utf8)) }
-      Task { [weak self] in
-        do {
-          for try await line in pipe.fileHandleForReading.bytes.lines {
-            guard let self, self.child === p else { return }
-            self.event(line)
+      let reader = pipe.fileHandleForReading
+      Task.detached { [weak self] in
+        var pending = Data()
+        while !Task.isCancelled {
+          let next = reader.availableData
+          if next.isEmpty { break }
+          pending.append(next)
+          if pending.count > 1024 * 1024 { break }
+          while let end = pending.firstIndex(of: 10) {
+            let line = String(decoding: pending[..<end], as: UTF8.self)
+            pending.removeSubrange(...end)
+            guard let self, await self.take(line, from: p) else { return }
           }
-        } catch { if self?.child === p { self?.stop() } }
+        }
       }
     } catch { stop(); notice = "The host helper couldn’t start. Reinstall Pocketdive." }
+  }
+  private func take(_ line: String, from process: Process) -> Bool {
+    guard child === process else { return false }
+    event(line)
+    return true
   }
   func event(_ line: String) {
     let parts = line.split(separator: " ", maxSplits: 1)
     guard parts.count == 2 else { return }
     let value = String(parts[1])
     switch parts[0] {
+    case "pocket":
+      guard pocket, popoverOpen else { return }
+      qr = makeCode(value)
+      rotate = Task { [weak self] in
+        try? await Task.sleep(for: .seconds(105))
+        guard !Task.isCancelled, let self, self.pocket, !self.connected, !self.pairing else { return }
+        self.startPocket()
+      }
+    case "pairing":
+      if pocket { pairing = true; qr = nil }
+    case "photo":
+      guard pocket, connected else { return }
+      if value == "-" {
+        preview.hide()
+        cameraOn = false
+      } else if let data = Data(base64Encoded: value), data.count <= 360 * 1024 {
+        preview.show(data)
+        if !cameraOn { cameraOn = true }
+      }
     case "web": webReady = browser && value == "ready"
     case "confirm": confirmBrowser(value)
     case "ready":
@@ -253,9 +365,24 @@ func makeCode(_ invitation: String) -> NSImage? {
       }
     case "session":
       if value == "-" {
+        if pocket { ended = true }
         clearSession()
       } else {
-        peer = browser ? "iPhone browser" : "iPhone · " + value
+        if pocket {
+          guard popoverOpen, value == "pocket" else { stop(); return }
+          connected = true
+          qr = nil
+          pairing = false
+          rotate?.cancel()
+          let owner = child
+          closePopover?()
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            guard self.child === owner, self.pocket, self.connected else { return }
+            do { try self.input?.fileHandleForWriting.write(contentsOf: Data("visible\n".utf8)) }
+            catch { self.stop() }
+          }
+        }
+        peer = browser || pocket ? "iPhone browser" : "iPhone · " + value
         connected = true
         updateIcon?()
       }
@@ -269,7 +396,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     case "delay": delay = value + " ms"
     case "error":
       switch value {
-      case "audio": notice = "Voice unavailable. Check BlackHole in Controls."
+      case "pair": notice = "This connection expired or was interrupted. Try a fresh code."
+      case "audio": notice = "Voice is unavailable. Finish microphone setup and restart your Mac."
       case "access": notice = "Allow Pocketdive in Accessibility, then retry."
       default: notice = "Allow Pocketdive in Screen Recording, then quit and reopen Pocketdive."
       }
@@ -318,7 +446,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
   }
 }
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   let model = Model(), pop = NSPopover()
   var item: NSStatusItem!
   func applicationDidFinishLaunching(_ n: Notification) {
@@ -369,6 +497,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     item.button?.action = #selector(toggle)
     model.updateIcon = { [weak self] in self?.icon() }
     icon()
+    pop.delegate = self
+    model.closePopover = { [weak self] in self?.pop.performClose(nil) }
     pop.behavior = .transient
     pop.animates = false
     pop.contentViewController = NSHostingController(rootView: Panel(m: model))
@@ -387,8 +517,10 @@ func makeCode(_ invitation: String) -> NSImage? {
       toggle()
     }
   }
+  func popoverDidClose(_ notification: Notification) { model.dismissed() }
   @objc func stopBrowser() {
-    if model.browser { model.stop() }
+    if model.browser || model.pocket { model.stop() }
+    pop.performClose(nil)
   }
   func application(_ app: NSApplication, open urls: [URL]) {
     if let url = urls.first, !CommandLine.arguments.contains("--self-test") {
@@ -401,7 +533,7 @@ func makeCode(_ invitation: String) -> NSImage? {
         ? "mic.fill"
         : model.connected
           ? "iphone.gen3"
-          : model.running ? "rectangle.connected.to.line.below" : "rectangle.dashed",
+          : model.running ? "rectangle.connected.to.line.below" : "qrcode.viewfinder",
       accessibilityDescription: "Pocketdive")
     item.button?.toolTip = "Pocketdive · " + model.status
   }
@@ -410,7 +542,7 @@ func makeCode(_ invitation: String) -> NSImage? {
       pop.performClose(nil)
       return
     }
-    model.refresh()
+    model.opened()
     if let b = item.button {
       pop.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
       pop.contentViewController?.view.window?.makeKey()

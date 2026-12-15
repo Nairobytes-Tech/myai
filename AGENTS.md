@@ -1,6 +1,6 @@
-# Relay contributor notes
+# Pocketdive contributor notes
 
-Read HANDOFF.md before setup. This is the private akhchandan/relay repository. Work on a feature branch and review changes against main. The build does not deploy or enable automatic login.
+Read HANDOFF.md before setup. This is the private Pocketdive repository. Work on a feature branch and review changes against main. The build does not deploy or enable automatic login.
 
 - Keep the phone viewer touch-safe. Single taps never click, pinch and drag stay local, and the only visible session actions are Close and Mute/Unmute. Preserve the menu host's input filter even if you change the iOS UI.
 - Test using the synthetic host first. Avoid starting a second host on an occupied address. Leave the user's actual pairing, audio, login, and privacy settings alone during build tests.

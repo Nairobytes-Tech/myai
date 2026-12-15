@@ -119,7 +119,7 @@ func (h *voiceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer close(h.finished)
 	send := func(stage string) error {
 		c.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		return c.WriteJSON(map[string]string{"stage": stage, "proof": base64.StdEncoding.EncodeToString(webMAC(h.key, "relay", hello.Code))})
+		return c.WriteJSON(map[string]string{"stage": stage, "proof": base64.StdEncoding.EncodeToString(webMAC(h.key, "mac", hello.Code))})
 	}
 	if send("confirm") != nil {
 		return

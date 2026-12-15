@@ -107,12 +107,12 @@ function AudioPanel({ link, s, show }: LiveProps) {
           : s.route
             ? "Sending to BlackHole 2ch. Select it as the Mac input and unmute Skydive manually."
             : s.voice === "missing"
-              ? "Couldn’t reach Pocketdive. Open the updated Mac app, check BlackHole and allow Chrome’s local network request."
+              ? "Couldn’t reach Pocketdive. Finish setup in the Mac app and allow Chrome’s local network request."
               : waiting
                 ? s.voice === "opening"
                   ? "Open Pocketdive and allow access to the local network."
                   : "Check the six digits in Pocketdive and approve voice on this Mac."
-                : "Connect the Pocketdive Mac app to send your phone mic to Skydive through BlackHole 2ch."}
+                : "Connect the Pocketdive Mac app to talk to Skydive from your phone."}
       </p>
       <button
         className={s.route ? "danger" : "primary"}
@@ -268,7 +268,13 @@ export function Mac(props: LiveProps) {
     </main>
   )
 }
-function View({ item }: { item: Screen }) {
+function View({ item, link }: { item: Screen; link: LiveProps["link"] }) {
+  const photo = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    if (!link.pocket) return
+    link.pocket.attach(Number(item.mid), photo.current)
+    return () => link.pocket?.attach(Number(item.mid), null)
+  }, [item.mid, link])
   const [scale, zoom] = useState(1)
   const [pan, move] = useState({ x: 0, y: 0 })
   const [full, toggle] = useState(false)
@@ -280,7 +286,7 @@ function View({ item }: { item: Screen }) {
     return Math.hypot(a.x - b.x, a.y - b.y)
   }
   function position(el: HTMLElement, x: number, y: number, k: number) {
-    const video = el.querySelector("video")!
+    const video = el.querySelector<HTMLElement>("video,img")!
     const mx = Math.max(0, (video.offsetWidth * k - el.offsetWidth) / 2)
     const my = Math.max(0, (video.offsetHeight * k - el.offsetHeight) / 2)
     move({ x: Math.max(-mx, Math.min(mx, x)), y: Math.max(-my, Math.min(my, y)) })
@@ -325,7 +331,7 @@ function View({ item }: { item: Screen }) {
           }
           if (Date.now() - lastTap.current < 330) {
             const el = e.currentTarget
-            const video = el.querySelector("video")!
+            const video = el.querySelector<HTMLElement>("video,img")!
             const fill = Math.max(el.offsetWidth / video.offsetWidth, el.offsetHeight / video.offsetHeight)
             zoom(scale === 1 ? Math.max(1.25, Math.min(6, fill)) : 1)
             move({ x: 0, y: 0 })
@@ -337,7 +343,11 @@ function View({ item }: { item: Screen }) {
           className="screenVideo"
           style={{ transform: "translate(" + pan.x + "px," + pan.y + "px) scale(" + scale + ")" }}
         >
-          <Stream track={item.track} />
+          {item.track ? (
+            <Stream track={item.track} />
+          ) : (
+            <img ref={photo} draggable={false} alt="Shared Mac display" />
+          )}
         </div>
       </div>
       <div className="viewtools">
@@ -387,9 +397,7 @@ export function Phone(props: LiveProps) {
         <div className="phoneBrand">
           <Laptop size={22} />
           My Mac <i className="dot" />
-          <small>
-            {s.code.slice(0, 3)} {s.code.slice(3)}
-          </small>
+          <small>{link.pocket ? s.network : s.code.slice(0, 3) + " " + s.code.slice(3)}</small>
         </div>
         <nav>
           <button className="icon" aria-label="Help" onClick={() => show("guide")}>
@@ -414,7 +422,7 @@ export function Phone(props: LiveProps) {
       )}
       <div className="viewblock">
         {item ? (
-          <View key={item.mid} item={item} />
+          <View key={item.mid} item={item} link={link} />
         ) : (
           <div className="empty">
             <div className="bubble">
@@ -441,7 +449,11 @@ export function Phone(props: LiveProps) {
       <section className="console">
         <button className="voiceStatus" onClick={() => show("audio")}>
           {s.route ? <Mic size={16} /> : <CircleHelp size={16} />}
-          {s.route || (s.microphone ? "Mic on · Set up Skydive on Mac" : "Set up voice on your Mac")}
+          {link.pocket
+            ? s.microphone
+              ? "Microphone on"
+              : s.route || "Set up voice on Mac"
+            : s.route || (s.microphone ? "Mic on · Set up Skydive on Mac" : "Set up voice on your Mac")}
           {s.microphone && <Meter track={s.microphone} />}
         </button>
         <div className="toolbar">

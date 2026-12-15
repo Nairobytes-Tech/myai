@@ -21,9 +21,11 @@ import { Session, type State } from "./session"
 import { Mac, Phone } from "./Live"
 
 const params = new URLSearchParams(location.hash.slice(1))
-const secret = params.get("join")
+const native = params.has("pocket")
+const secret = params.get("pocket") ?? params.get("join")
 if (location.hash) history.replaceState(null, "", location.pathname)
 params.delete("join")
+params.delete("pocket")
 const smallDevice =
   /iPhone|Android|iPod|iPad/.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 1 && /MacIntel/.test(navigator.platform))
@@ -84,7 +86,45 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
           </button>
         </div>
         <h2>{info[panel].title}</h2>
-        {panel === "guide" && (
+        {native && panel === "guide" && (
+          <>
+            <ol className="steps">
+              <li>
+                <strong>Look around.</strong> Switch displays at the top. Pinch to zoom, drag to pan or
+                double-tap to fill the screen. Gestures stay on your phone.
+              </li>
+              <li>
+                <strong>Tap Unmute to talk.</strong> Wait for Skydive to say Listening. Tap Mute when you’re
+                done.
+              </li>
+              <li>
+                <strong>Share your camera.</strong> A floating window appears on your Mac so Skydive can see
+                what you see. Tap Camera again to close it.
+              </li>
+            </ol>
+            <button className="listlink" onClick={() => show("privacy")}>
+              <ShieldCheck />
+              Your connection
+              <ChevronRight />
+            </button>
+          </>
+        )}
+        {native && panel === "audio" && (
+          <>
+            <p>
+              Tap Unmute and allow microphone access on your phone. Pocketdive routes your voice to Skydive on
+              your Mac. Check for Listening before speaking.
+            </p>
+            <p>
+              If voice isn’t ready, finish setup in the Pocketdive menu on your Mac and scan a new code. Open
+              Skydive in the ChatGPT sidebar if it isn’t running.
+            </p>
+            <p className="tip">
+              Tap Mute when you’re done. Other Mac apps using the microphone could hear you too.
+            </p>
+          </>
+        )}
+        {!native && panel === "guide" && (
           <>
             <ol className="steps">
               <li>
@@ -112,21 +152,17 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
             </button>
           </>
         )}
-        {panel === "audio" && (
+        {!native && panel === "audio" && (
           <>
-            <p>
-              Pocketdive sends your phone mic to Skydive through BlackHole 2ch. Install the Mac app and driver
-              once. Your iPhone only needs Safari.
-            </p>
+            <p>Install Pocketdive once on your Mac. Your phone only needs Safari.</p>
             <ol className="steps">
               <li>
-                Open <strong>Pocketdive</strong> on your Mac. Install BlackHole 2ch from its menu when ready,
-                then restart if asked. Open Skydive in ChatGPT and leave it muted.
+                Open Pocketdive on the Mac and follow the setup prompts. Open Skydive in ChatGPT and leave it
+                muted.
               </li>
               <li>
-                In Pocketdive, enable <strong>Switch microphone on Talk</strong> and{" "}
-                <strong>Start Skydive on Talk</strong>. Allow Accessibility to let Pocketdive operate
-                Skydive’s voice button.
+                For the quickest connection, open the Pocketdive menu bar icon and scan its code. If you
+                paired from this browser instead, use the step below.
               </li>
               <li>
                 After pairing, click <strong>Connect Mac app</strong> in the Mac tab. Allow the local
@@ -134,14 +170,6 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
                 and check for Listening in Skydive.
               </li>
             </ol>
-            <p className="tip">
-              Without the Mac app, install{" "}
-              <a href="https://existential.audio/blackhole/" target="_blank" rel="noreferrer">
-                BlackHole 2ch
-              </a>
-              , choose it under Sound → Input, then use Manual setup in Chrome on your Mac. Start and stop
-              Skydive yourself. Restore your usual input afterward.
-            </p>
             <p>
               Other apps using the Mac input may hear you. Check Skydive’s mic after muting or disconnecting.
             </p>
@@ -158,14 +186,15 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
         {panel === "privacy" && (
           <>
             <p>
-              Each QR code is private and expires after five minutes. Compare the numbers before you approve.
-              Don’t share the link or code with anyone.
+              {native
+                ? "Your Mac granted one connection to the phone that scanned its private code. End the session in the Pocketdive menu or tap Close here."
+                : "Each browser code expires after five minutes. Compare the numbers on both devices before approving. Keep the code private."}
             </p>
             <p>
               WebRTC encrypts video and audio between your devices. Pocketdive doesn’t record them. Vercel
-              temporarily holds encrypted pairing messages. On deployments with a relay, Cloudflare can
-              forward encrypted traffic. Hosting and network providers, including Google and Cloudflare STUN
-              servers, may see IP addresses.
+              temporarily holds encrypted pairing messages. On deployments with TURN, Cloudflare can forward
+              encrypted traffic. Hosting and network providers, including Google and Cloudflare STUN servers,
+              may see IP addresses.
             </p>
             <p>
               Pinching and dragging only change the view on your phone. Skydive can act on what it hears and
@@ -264,7 +293,7 @@ function Match({ s, link }: { s: State; link: Session }) {
 export default function App() {
   const [panel, show] = useState<Panel>()
   const [isGuest, setGuest] = useState(smallDevice && !secret)
-  const [link, setLink] = useState(() => new Session(secret !== null))
+  const [link, setLink] = useState(() => new Session(secret !== null, native))
   const s = useSyncExternalStore(link.subscribe, link.get)
   useEffect(() => {
     if (!isGuest) void link.start(secret ?? undefined)
@@ -324,8 +353,8 @@ export default function App() {
                 </div>
                 <h2>Start on your Mac</h2>
                 <p>
-                  Open <strong>{location.host}</strong> on your Mac. Scan the QR code with your phone’s camera
-                  to connect.
+                  Open Pocketdive in your Mac’s menu bar and scan its code with your iPhone camera. You can
+                  also pair in a browser at <strong>{location.host}</strong>.
                 </p>
                 <button
                   className="primary big"

@@ -940,6 +940,7 @@ h3 svg {
   pointer-events: none;
   overflow: visible;
 }
+.screenVideo img,
 .screenVideo video {
   width: auto;
   height: auto;

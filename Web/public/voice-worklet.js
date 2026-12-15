@@ -33,4 +33,4 @@ class VoiceProcessor extends AudioWorkletProcessor {
     return true
   }
 }
-registerProcessor("relay-voice", VoiceProcessor)
+registerProcessor("pocketdive-voice", VoiceProcessor)

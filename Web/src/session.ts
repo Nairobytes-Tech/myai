@@ -1,8 +1,9 @@
+import { Pocket } from "./pocket"
 import { Invite } from "./pair"
 import { VoiceBridge, type VoiceStatus } from "./voice"
 
 type Phase = "starting" | "waiting" | "connecting" | "check" | "live" | "ended"
-export type Screen = { mid: string; label: string; track: MediaStreamTrack }
+export type Screen = { mid: string; label: string; track?: MediaStreamTrack }
 export type State = {
   phase: Phase
   phone: boolean
@@ -43,7 +44,7 @@ export class Session {
   private invite = new Invite()
   private pc!: RTCPeerConnection
   private channel?: RTCDataChannel
-  private relay?: VoiceBridge
+  private bridge?: VoiceBridge
   private statsTimer?: number
   private mediaVersion = 0
   private expiry?: number
@@ -61,7 +62,27 @@ export class Session {
   private count = 0
   private activate?: WakeLockSentinel
   state: State
-  constructor(readonly phone: boolean) {
+  pocket?: Pocket
+  constructor(
+    readonly phone: boolean,
+    native = false,
+  ) {
+    if (native && phone) {
+      this.pocket = new Pocket(
+        (count, voice) => {
+          if (this.closed) return
+          clearTimeout(this.wait)
+          this.invite.dispose()
+          this.patch({
+            route: voice ? "Voice ready" : "",
+            screen: Array.from({ length: count }, (_, i) => ({ mid: String(i), label: "Screen " + (i + 1) })),
+          })
+          this.live()
+        },
+        this.warn,
+        () => this.end("Disconnected. Open Pocketdive on your Mac to scan a new code."),
+      )
+    }
     this.state = init(phone)
     document.addEventListener("visibilitychange", this.keepAwake)
     window.addEventListener("pagehide", this.exit)
@@ -74,6 +95,8 @@ export class Session {
   private keepAwake = async () => {
     if (document.hidden && this.phone) {
       ++this.mediaVersion
+      this.pocket?.stopMic()
+      this.pocket?.stopCamera()
       // iOS may suspend background tabs. Stop local capture before suspension.
       for (const kind of ["microphone", "camera"] as const) {
         stopped(this.state[kind])
@@ -101,8 +124,9 @@ export class Session {
   private exit = () => this.end()
   end = (message = "Session ended. Both devices have disconnected.") => {
     if (this.closed) return
+    this.pocket?.close()
     this.send({ type: "bye" })
-    this.relay?.close()
+    this.bridge?.close()
     clearInterval(this.statsTimer)
     this.invite.dispose()
     clearTimeout(this.expiry)
@@ -154,6 +178,13 @@ export class Session {
       let code: string
       if (this.phone) {
         this.connecting()
+        if (this.pocket) {
+          const direct = this.pocket
+          pc.ondatachannel = (e) => direct.bind(e.channel)
+          await this.invite.join(secret || "", pc, () => {})
+          direct.connected()
+          return
+        }
         pc.ondatachannel = (e) => this.bind(e.channel)
         code = await this.invite.join(secret || "", pc, () => {
           const [mic, cam] = pc.getTransceivers()
@@ -287,7 +318,7 @@ export class Session {
         this.decode.muted = true
         this.decode.srcObject = microphone ? new MediaStream([microphone]) : null
         if (microphone) void this.decode.play().catch(() => {})
-        if (this.state.voice === "ready") this.relay?.feed(microphone)
+        if (this.state.voice === "ready") this.bridge?.feed(microphone)
         else if (!microphone) this.audio.pause()
         else if (this.state.route) await this.playAudio()
       }
@@ -357,7 +388,7 @@ export class Session {
   }
   unshare = (mid: string) => {
     const item = this.state.screen.find((s) => s.mid === mid)
-    if (!item) return
+    if (!item?.track) return
     const t = this.track(item.track)
     item.track.stop()
     void t?.sender.replaceTrack(null)
@@ -370,18 +401,30 @@ export class Session {
   toggle = async (kind: "camera" | "microphone", flip = false) => {
     if (!this.phone || this.state.busy || this.state.phase !== "live") return
     const version = this.mediaVersion
-    const sender = this.senders[kind]!
+    const sender = this.senders[kind]
+    const direct = this.pocket
+    if (direct && kind === "microphone" && !this.state.route) {
+      this.warn("Finish voice setup in the Pocketdive menu on your Mac, then scan again.")
+      return
+    }
+    const stopNative = () => (kind === "camera" ? direct?.stopCamera() : direct?.stopMic())
     const prev = this.state[kind]
     this.patch({ busy: kind, alert: "" })
     let track: MediaStreamTrack | undefined
     try {
       if (prev) {
         prev.stop()
-        await sender.replaceTrack(null)
+        stopNative()
+        await sender?.replaceTrack(null)
         this.patch({ [kind]: undefined })
         this.announce()
         if (!flip) return
         this.camFacing = this.camFacing === "environment" ? "user" : "environment"
+      }
+      if (direct && kind === "microphone") await direct.prepareMic()
+      if (this.closed || version !== this.mediaVersion) {
+        stopNative()
+        return
       }
       const stream = await navigator.mediaDevices.getUserMedia(
         kind === "camera"
@@ -400,13 +443,17 @@ export class Session {
         track.stop()
         return
       }
-      await sender.replaceTrack(track)
+      if (direct) {
+        if (kind === "camera") await direct.startCamera(track)
+        else direct.startMic(track)
+      } else await sender!.replaceTrack(track)
       if (this.closed || version !== this.mediaVersion) {
         track.stop()
         return
       }
       track.onended = () => {
         if (this.state[kind] === track) {
+          stopNative()
           this.patch({ [kind]: undefined })
           this.announce()
         }
@@ -414,6 +461,7 @@ export class Session {
       this.patch({ [kind]: track })
       this.announce()
     } catch {
+      stopNative()
       stopped(track)
       this.warn("Couldn’t start the " + kind + ". Check browser permissions, then try again.")
     } finally {
@@ -444,8 +492,8 @@ export class Session {
     this.route("")
   }
   disconnectVoice = () => {
-    this.relay?.close()
-    this.relay = undefined
+    this.bridge?.close()
+    this.bridge = undefined
     this.patch({ voice: "off" })
     this.clearOutput()
   }
@@ -453,24 +501,24 @@ export class Session {
     if (this.phone || this.state.phase !== "live") return
     this.disconnectVoice()
     this.warn("")
-    const relay = new VoiceBridge((voice) => {
-      if (this.relay !== relay || this.closed) return
+    const bridge = new VoiceBridge((voice) => {
+      if (this.bridge !== bridge || this.closed) return
       const previous = this.state.voice
       this.patch({ voice })
       if (voice === "ready") {
         this.route("Pocketdive · BlackHole 2ch")
-        relay.feed(this.state.microphone)
+        bridge.feed(this.state.microphone)
       } else {
         this.route("")
         if (voice === "audio-error") this.warn("Voice stopped. Check BlackHole 2ch and reconnect Pocketdive.")
         else if (previous === "ready") this.warn("Pocketdive disconnected. Reconnect it to resume voice.")
       }
     })
-    this.relay = relay
+    this.bridge = bridge
     try {
-      relay.open(this.state.code)
+      bridge.open(this.state.code)
     } catch {
-      relay.close("missing")
+      bridge.close("missing")
     }
   }
   // Browser-only fallback, restricted to a specific virtual device. Never

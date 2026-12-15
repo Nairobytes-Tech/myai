@@ -6,7 +6,7 @@ async function proofs(auth: string, code: string) {
   const raw = Uint8Array.from(auth.match(/../g)!, (byte) => parseInt(byte, 16))
   const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
   return Promise.all(
-    ["browser", "relay"].map(async (role) => {
+    ["browser", "mac"].map(async (role) => {
       const message = new TextEncoder().encode("pocketdive-voice-v1/" + role + "/" + code)
       const signature = await crypto.subtle.sign("HMAC", key, message)
       return btoa(String.fromCharCode(...new Uint8Array(signature)))
@@ -50,8 +50,8 @@ export class VoiceBridge {
       let accepted = false
       let mac = ""
       socket.onopen = async () => {
-        const [proof, relay] = await expected
-        mac = relay
+        const [proof, appProof] = await expected
+        mac = appProof
         if (!this.closed && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ proof, code }))
       }
       socket.onmessage = async ({ data }) => {
@@ -104,7 +104,7 @@ export class VoiceBridge {
     }
     if (!track) return
     try {
-      const node = (this.processor = new AudioWorkletNode(ctx, "relay-voice", {
+      const node = (this.processor = new AudioWorkletNode(ctx, "pocketdive-voice", {
         channelCount: 1,
         channelCountMode: "explicit",
       }))

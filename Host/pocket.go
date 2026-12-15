@@ -20,7 +20,7 @@ const pictureChunk = 12 * 1024
 
 // One-use Safari session. The menu owns the process via stdin. Closing the
 // pipe revokes access. Only display indexes from the Mac's list are accepted.
-func runPocket(demo, local bool, displays string) error {
+func runPocket(demo, local bool, displays string, viewOnly bool) error {
 	if !panel || local && !demo {
 		return pairingFailed
 	}
@@ -145,7 +145,7 @@ func runPocket(demo, local bool, displays string) error {
 	case <-ctx.Done():
 		return nil
 	}
-	return servePocket(ctx, cancel, demo, ids, channel, pictures, packets, photos)
+	return servePocket(ctx, cancel, demo, viewOnly, ids, channel, pictures, packets, photos)
 }
 
 func sendPicture(dc *webrtc.DataChannel, id int, b []byte) error {
@@ -168,13 +168,13 @@ func sendPicture(dc *webrtc.DataChannel, id int, b []byte) error {
 	return nil
 }
 
-func servePocket(ctx context.Context, cancel context.CancelFunc, demo bool, ids []uint32, dc, images *webrtc.DataChannel, packets <-chan webrtc.DataChannelMessage, photos <-chan []byte) error {
+func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly bool, ids []uint32, dc, images *webrtc.DataChannel, packets <-chan webrtc.DataChannelMessage, photos <-chan []byte) error {
 	send := func(s string) {
 		if dc.SendText(s) != nil {
 			cancel()
 		}
 	}
-	driver := demo || cableAvailable()
+	driver := !viewOnly && (demo || cableAvailable())
 	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver})
 	send(string(info))
 	// Limit capture to one outstanding frame. A slow phone cannot grow a queue.

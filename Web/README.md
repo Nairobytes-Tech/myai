@@ -20,7 +20,7 @@ Run the following from this folder. Install Playwright’s Chromium and WebKit b
 ```sh
 npm run build
 mkdir -p ../.build
-(cd ../Host && go build -trimpath -o ../.build/relay-host .)
+(cd ../Host && go build -trimpath -o ../.build/pocketdive-host .)
 npm run test:voice
 MEDIA=1 HELPER=1 npm test
 MEDIA=mac WEBKIT=1 HELPER=1 npm test
@@ -34,6 +34,6 @@ The browser harness decodes the QR in memory. It checks pre-approval isolation, 
 
 The Vercel project root must be **Web**. Deploy only this directory. Keep the native sources, driver, installers, test credentials and signing materials private. The server uses short-lived regional runtime cache entries, so select a single function region. Eviction can require scanning a fresh code. Session content is sent over WebRTC.
 
-STUN runs by default. For restrictive NATs provision a [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/) and set server-side TURN_KEY_ID and TURN_KEY_API_TOKEN in Vercel, then redeploy. Never expose the key in client variables. Check usage limits and add durable throttling before opening paid TURN to the public. The current rate limiter is per function instance. Verify **Via TURN** in the Mac tab with a restrictive network. For an isolated test, supply a loopback TURN server as RELAY_TEST_TURN=127.0.0.1:PORT and RELAY_TEST_PASSWORD for user probe to the browser harness only.
+STUN runs by default. For restrictive NATs provision a [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/) and set server-side TURN_KEY_ID and TURN_KEY_API_TOKEN in Vercel, then redeploy. Never expose the key in client variables. Check usage limits and add durable throttling before opening paid TURN to the public. The current rate limiter is per function instance. Verify **Via TURN** in the Mac tab with a restrictive network. For an isolated test, supply a loopback TURN server as POCKETDIVE_TEST_TURN=127.0.0.1:PORT and POCKETDIVE_TEST_PASSWORD for user probe to the browser harness only.
 
 The Mac bridge accepts only the exact production origin in Host/webvoice.go. Development localhost is permitted only with the synthetic host. Update that allowlist, the app launch URL and tests together when changing domains. See [the architecture comparison](../ARCHITECTURE.md).

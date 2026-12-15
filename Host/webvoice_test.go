@@ -30,7 +30,7 @@ func TestVoiceRejectsOtherOriginsAndHosts(t *testing.T) {
 func TestVoiceProofAndPeak(t *testing.T) {
 	key := []byte(strings.Repeat("a", 32))
 	proof := webMAC(key, "browser", "000000")
-	if bytes.Equal(proof, webMAC(key, "relay", "000000")) || bytes.Equal(proof, webMAC(key, "browser", "000001")) {
+	if bytes.Equal(proof, webMAC(key, "mac", "000000")) || bytes.Equal(proof, webMAC(key, "browser", "000001")) {
 		t.Fatal("proof must bind to role and comparison code")
 	}
 	if audioPeak([]byte{0, 128, 0, 127}) != 32768 || audioPeak([]byte{0, 0}) != 0 {
