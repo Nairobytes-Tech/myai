@@ -12,7 +12,7 @@ For voice in the website path, finish setup in the Mac app. Choose **Connect Mac
 
 ## Develop and verify
 
-Use Node 22.13+ or a newer supported LTS. Run `npm ci`, then `npm run dev -- --host 127.0.0.1`. Vite handles the pairing endpoint locally. Phone capture requires HTTPS outside localhost. Use a real hosted origin for a physical phone. No private IP should be exposed on the internet.
+Use Node 22.13+ or a newer supported LTS. Run `npm ci --ignore-scripts`, then `npm run dev -- --host 127.0.0.1 --strictPort`. Vite handles the pairing endpoint locally. Phone capture requires HTTPS outside localhost. Use a real hosted origin for a physical phone. No private IP should be exposed on the internet.
 
 Run the following from this folder. Install Playwright’s Chromium and WebKit builds first if missing. Use unused test ports. The native tests require macOS and Go.
 
@@ -53,6 +53,8 @@ The menu harness launches a synthetic Go helper, decodes a QR in memory and chec
 The desktop website harness decodes its QR in memory. It checks pre-approval isolation, displays, camera, local gestures, audio analysis, mute and cleanup. HELPER swaps only the OS launch for an auto-approved synthetic Go process with audio output disabled. TAB captures a dedicated sample tab using Chrome. Run one voice test at a time. The optional POCKET_URL points to the deployed origin, without a trailing slash. Never log a QR or invitation.
 
 ## Deploy
+
+The production build includes [Pocketdive’s license](public/license.txt) and [third-party notices](public/third-party.txt). Regenerate both from the repository root with `python3 scripts/notices.py` after installing locked dependencies.
 
 The Vercel project root must be **Web**. Deploy only this directory. Exclude native build artifacts, installers, credentials and signing materials from the deployment. The server uses short-lived regional runtime cache entries, so select a single function region. Eviction can require scanning a fresh code. Session content is sent over WebRTC.
 

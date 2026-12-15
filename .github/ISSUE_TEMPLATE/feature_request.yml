@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest an improvement to Pocketdive.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a fictional example. Omit live pairing data, device identifiers, logs and personal media.
+        Please [report security issues privately](https://github.com/akhchandan/Pocketdive/blob/main/SECURITY.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Which device are you using and where do you get stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: experience
+    attributes:
+      label: How should it work?
+      description: If this changes what someone can see or hear, explain how they can opt in and stop sharing.
+    validations:
+      required: true
