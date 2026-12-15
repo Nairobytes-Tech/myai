@@ -1,0 +1,151 @@
+package main
+
+import (
+	"bytes"
+	"github.com/kbinani/screenshot"
+	"golang.org/x/image/draw"
+	"golang.org/x/sys/windows"
+	"image"
+	"image/jpeg"
+	"runtime"
+	"strings"
+	"unicode/utf16"
+	"unsafe"
+)
+
+var user = windows.NewLazySystemDLL("user32.dll")
+
+func init() { user.NewProc("SetProcessDPIAware").Call() }
+func capture() []byte {
+	r := screenshot.GetDisplayBounds(0)
+	if r.Empty() {
+		return nil
+	}
+	src, e := screenshot.CaptureRect(r)
+	if e != nil {
+		return nil
+	}
+	if r.Dx() > 1280 {
+		dst := image.NewRGBA(image.Rect(0, 0, 1280, 1280*r.Dy()/r.Dx()))
+		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+		src = dst
+	}
+	var b bytes.Buffer
+	jpeg.Encode(&b, src, &jpeg.Options{Quality: 64})
+	return b.Bytes()
+}
+func input(e Event) bool {
+	if e.Op == "move" || e.Op == "click" {
+		r := screenshot.GetDisplayBounds(0)
+		ok, _, _ := user.NewProc("SetCursorPos").Call(uintptr(e.X*float64(r.Dx()-1)), uintptr(e.Y*float64(r.Dy()-1)))
+		if ok == 0 {
+			return false
+		}
+		if e.Op == "click" {
+			for _, n := range []uintptr{2, 4} {
+				user.NewProc("mouse_event").Call(n, 0, 0, 0, 0)
+			}
+		}
+		return true
+	}
+	type key struct {
+		Kind, Pad uint32
+		VK, Scan  uint16
+		Flags     uint32
+		Filler    [24]byte
+	}
+	var keys []key
+	switch e.Op {
+	case "type":
+		for _, v := range utf16.Encode([]rune(e.Text)) {
+			keys = append(keys, key{Kind: 1, Scan: v, Flags: 4}, key{Kind: 1, Scan: v, Flags: 6})
+		}
+	case "back", "enter":
+		n := uint16(8)
+		if e.Op == "enter" {
+			n = 13
+		}
+		keys = []key{{Kind: 1, VK: n}, {Kind: 1, VK: n, Flags: 2}}
+	default:
+		return false
+	}
+	n, _, _ := user.NewProc("SendInput").Call(uintptr(len(keys)), uintptr(unsafe.Pointer(&keys[0])), unsafe.Sizeof(keys[0]))
+	return n == uintptr(len(keys))
+}
+
+var mm = windows.NewLazySystemDLL("winmm.dll")
+var out uintptr
+
+type waveHeader struct {
+	Data             *byte
+	Length, Recorded uint32
+	User             uintptr
+	Flags, Loops     uint32
+	Next, Reserved   uintptr
+}
+type wavePacket struct {
+	h   waveHeader
+	pin runtime.Pinner
+}
+
+var packets []*wavePacket
+
+func release() {
+	for len(packets) > 0 {
+		p := packets[0]
+		r, _, _ := mm.NewProc("waveOutUnprepareHeader").Call(out, uintptr(unsafe.Pointer(&p.h)), unsafe.Sizeof(p.h))
+		if r != 0 {
+			break
+		}
+		p.pin.Unpin()
+		packets = packets[1:]
+	}
+}
+func stopAudio() {
+	if out != 0 {
+		mm.NewProc("waveOutReset").Call(out)
+		release()
+		mm.NewProc("waveOutClose").Call(out)
+		out = 0
+	}
+}
+func play(b []byte) bool {
+	if out == 0 {
+		count, _, _ := mm.NewProc("waveOutGetNumDevs").Call()
+		for i := uintptr(0); i < count; i++ {
+			var caps struct {
+				IDs, Version               uint32
+				Name                       [32]uint16
+				Formats, Channels, Support uint32
+			}
+			n, _, _ := mm.NewProc("waveOutGetDevCapsW").Call(i, uintptr(unsafe.Pointer(&caps)), unsafe.Sizeof(caps))
+			if n != 0 || !strings.HasPrefix(windows.UTF16ToString(caps.Name[:]), "CABLE Input (VB-Audio") {
+				continue
+			}
+			fmt := [9]uint16{1, 1, 24000, 0, 48000, 0, 2, 16, 0}
+			n, _, _ = mm.NewProc("waveOutOpen").Call(uintptr(unsafe.Pointer(&out)), i, uintptr(unsafe.Pointer(&fmt)), 0, 0, 0)
+			if n != 0 {
+				return false
+			}
+			break
+		}
+		if out == 0 {
+			return false
+		}
+	}
+	release()
+	if len(packets) >= 6 {
+		return true
+	}
+	p := &wavePacket{h: waveHeader{Data: &b[0], Length: uint32(len(b))}}
+	p.pin.Pin(p)
+	p.pin.Pin(&b[0])
+	n, _, _ := mm.NewProc("waveOutPrepareHeader").Call(out, uintptr(unsafe.Pointer(&p.h)), unsafe.Sizeof(p.h))
+	if n != 0 {
+		p.pin.Unpin()
+		return false
+	}
+	packets = append(packets, p)
+	n, _, _ = mm.NewProc("waveOutWrite").Call(out, uintptr(unsafe.Pointer(&p.h)), unsafe.Sizeof(p.h))
+	return n == 0
+}
