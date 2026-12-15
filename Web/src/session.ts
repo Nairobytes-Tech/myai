@@ -19,8 +19,6 @@ export type State = {
   busy: string
   route: string
   voice: VoiceStatus
-  network: string
-  delay: number
 }
 type Item = Omit<Screen, "track">
 const init = (phone: boolean): State => ({
@@ -35,8 +33,6 @@ const init = (phone: boolean): State => ({
   screen: [],
   busy: "",
   voice: "off",
-  network: "",
-  delay: 0,
   route: "",
 })
 export const stopped = (track?: MediaStreamTrack) => track?.stop()
@@ -45,7 +41,6 @@ export class Session {
   private pc!: RTCPeerConnection
   private channel?: RTCDataChannel
   private bridge?: VoiceBridge
-  private statsTimer?: number
   private mediaVersion = 0
   private expiry?: number
   private wait?: number
@@ -107,7 +102,6 @@ export class Session {
     const key = this.resumeKey
     this.resumeKey = ""
     ++this.mediaVersion
-    clearInterval(this.statsTimer)
     clearTimeout(this.grace)
     this.pc.onconnectionstatechange = null
     this.pocket.close(false)
@@ -161,7 +155,6 @@ export class Session {
     this.pocket?.close()
     this.send({ type: "bye" })
     this.bridge?.close()
-    clearInterval(this.statsTimer)
     this.invite.dispose()
     clearTimeout(this.expiry)
     clearTimeout(this.wait)
@@ -207,6 +200,11 @@ export class Session {
         () => this.end("This pairing code expired. Start again on your Mac."),
         300000,
       )
+      if (typeof RTCPeerConnection === "undefined") {
+        throw Error(
+          "This browser can’t connect to your Mac. Scan the code again and open the link in your phone’s main browser.",
+        )
+      }
       const pc = (this.pc = new RTCPeerConnection({
         iceServers: [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }],
         bundlePolicy: "max-bundle",
@@ -260,7 +258,7 @@ export class Session {
       this.end(
         e instanceof Error && e.name === "Error"
           ? e.message
-          : "Pairing failed. Use a fresh code in Safari or Chrome and check your connection.",
+          : "Check your connection, then scan a new code on your Mac.",
       )
     }
   }
@@ -299,32 +297,6 @@ export class Session {
     clearTimeout(this.expiry)
     this.patch({ phase: "live" })
     void this.keepAwake()
-    void this.stats()
-    this.statsTimer = window.setInterval(() => void this.stats(), 4000)
-  }
-  private async stats() {
-    try {
-      const stats = await this.pc.getStats()
-      const selected = [...stats.values()].find((row) => row.type === "transport")?.selectedCandidatePairId
-      const pair = selected
-        ? stats.get(selected)
-        : [...stats.values()].find(
-            (row) => row.type === "candidate-pair" && row.state === "succeeded" && row.nominated,
-          )
-      if (!pair) return
-      const local = stats.get(pair.localCandidateId)
-      const remote = stats.get(pair.remoteCandidateId)
-      this.patch({
-        network: [local, remote].some((r) => r?.candidateType === "relay")
-          ? "Via TURN"
-          : local && remote
-            ? "Direct"
-            : "WebRTC",
-        delay: Math.round((pair.currentRoundTripTime || 0) * 1000),
-      })
-    } catch {
-      /* Stats availability varies by browser. */
-    }
   }
   approve = () => {
     if (this.phone || this.state.phase !== "check") return
@@ -394,7 +366,7 @@ export class Session {
     let track: MediaStreamTrack | undefined
     try {
       if (!navigator.mediaDevices?.getDisplayMedia)
-        throw Error("Open this page on your Mac in Chrome or Safari to share a screen.")
+        throw Error("Open this page in a desktop browser that supports sharing your screen.")
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: 24, max: 30 }, width: { ideal: 1920 } },
         audio: false,

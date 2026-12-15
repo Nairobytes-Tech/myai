@@ -144,6 +144,7 @@ try {
       return second ? pixels[4] > 210 && pixels[0] < 60 : pixels[0] > 210 && pixels[4] < 60
     }, second)
   await seeDisplay(false)
+  assert.doesNotMatch(await page.locator("body").innerText(), /Via TURN|\bDirect\b|WebRTC|Safari/)
   assert(joined && !audio && !photos)
   assert.equal(await page.evaluate(() => location.hash), "")
   console.log("PASS scan to screen without a Mac browser or second prompt", useWebkit ? "WebKit" : "Chromium")
@@ -162,6 +163,58 @@ try {
   } else await until(() => audio && peak > 80, "non-silent PCM")
   await button("Camera").click()
   await until(() => photos > 1, "phone camera")
+  // Rotate in the same active tab. The screen should fit again and the phone
+  // controls must stay reachable even with a short browser viewport.
+  const checkControls = async (full = false) => {
+    const names = [silent ? "Unmute" : "Mute", "Camera", "Flip camera", "Zoom in"]
+    if (full) names.push("Exit full screen")
+    else names.push("Help", "Close", "Screen 1", "Screen 2", "Expand screen")
+    for (const name of names) {
+      const reachable = await button(name).evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const target = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+        return (
+          box.width > 0 &&
+          box.height > 0 &&
+          box.left >= 0 &&
+          box.top >= 0 &&
+          box.right <= innerWidth + 1 &&
+          box.bottom <= innerHeight + 1 &&
+          el.contains(target)
+        )
+      })
+      assert(reachable, name + " is off screen or blocked at " + JSON.stringify(page.viewportSize()))
+    }
+  }
+  await button("Zoom in").click()
+  for (const [width, height] of [
+    [852, 393],
+    [667, 278],
+    [568, 320],
+    [932, 430],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await button("Zoom in").waitFor()
+    await checkControls()
+    const frame = await page.locator(".viewport").boundingBox()
+    assert(frame.height >= height - 1 && frame.width >= width * 0.7)
+  }
+  await button("Screen 2").click()
+  await seeDisplay(true)
+  await button("Expand screen").click()
+  await checkControls(true)
+  await page.setViewportSize({ width: 393, height: 852 })
+  await checkControls(true)
+  await button("Exit full screen").click()
+  await checkControls()
+  assert.equal(await button("Screen 2").getAttribute("aria-pressed"), "true")
+  assert.equal(invitations, 1)
+  assert.equal(await button("Camera").getAttribute("aria-pressed"), "true")
+  await button("Screen 1").click()
+  await seeDisplay(false)
+  console.log(
+    "PASS portrait, landscape and expanded controls with camera, same connection and selected screen",
+  )
   await button("Flip camera").click()
   const count = photos
   await until(() => photos > count + 1, "camera flip")

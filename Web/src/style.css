@@ -166,6 +166,40 @@ nav {
   width: 100%;
   padding: 2.1vh 0 clamp(70px, 12.2vh, 168px) 9.5vw;
 }
+.project {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 15px;
+  font-weight: 550;
+  gap: 5px 14px;
+  letter-spacing: -0.02em;
+  line-height: 1.45;
+  margin-bottom: clamp(10px, 2vh, 22px);
+  text-shadow: 0 1px 6px #00255f60;
+}
+.project a {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: #ffffff85;
+}
+.project a:hover {
+  text-decoration-color: currentColor;
+}
+.paper .project {
+  border-top: 1px solid #dce5f1;
+  padding-top: 14px;
+  margin-bottom: 0;
+  color: var(--muted);
+  text-shadow: none;
+}
+.paper .project a {
+  color: var(--blue);
+}
 .intro {
   animation: enter 0.6s ease-out;
 }
@@ -856,7 +890,7 @@ h3 svg {
 .phone {
   display: flex;
   height: 100dvh;
-  min-height: 460px;
+  min-height: 0;
   flex-direction: column;
   background: #101c31;
   color: #f9fbff;
@@ -865,7 +899,7 @@ h3 svg {
   letter-spacing: -0.25px;
 }
 .phone header {
-  padding: 13px 17px 12px;
+  padding: 10px 16px;
   gap: 10px;
 }
 .phoneBrand {
@@ -873,16 +907,20 @@ h3 svg {
   font-weight: 650;
   letter-spacing: -0.6px;
 }
+.phone .icon {
+  width: 44px;
+  height: 44px;
+}
 .phone nav {
-  gap: 10px;
+  gap: 6px;
 }
 .phone .dot {
   width: 7px;
   height: 7px;
 }
 .phone .danger {
-  min-height: 36px;
-  color: #ff9693;
+  min-height: 40px;
+  color: #ffb0ae;
   background: #61272d7d;
   font-size: 14px;
   gap: 6px;
@@ -903,6 +941,7 @@ h3 svg {
   flex: none;
 }
 .tabs button {
+  min-height: 42px;
   background: #24334b;
   font-size: 14px;
   padding: 9px 14px;
@@ -917,7 +956,8 @@ h3 svg {
   background: #1665d0;
 }
 .viewblock {
-  flex: 1 0 170px;
+  flex: 1 1 auto;
+  min-height: 120px;
   border-radius: 0;
   align-self: stretch;
   background: #060f20;
@@ -959,7 +999,44 @@ h3 svg {
   right: max(15px, env(safe-area-inset-right));
 }
 .phone:has(.full) .self {
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+}
+.phone:has(.full) :is(header, .tabs, .voiceStatus) {
   display: none;
+}
+.phone:has(.full) .warning {
+  position: fixed;
+  z-index: 16;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  top: auto;
+  left: env(safe-area-inset-left);
+  right: env(safe-area-inset-right);
+}
+.phone .glass {
+  min-width: 44px;
+  min-height: 44px;
+}
+.phone:has(.full) .toolbar {
+  position: fixed;
+  z-index: 14;
+  bottom: max(15px, env(safe-area-inset-bottom));
+  left: max(15px, env(safe-area-inset-left));
+  flex-direction: row;
+}
+.phone:has(.full) .toolbar button {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 22px;
+  font-size: 0;
+  padding: 0;
+  gap: 0;
+  flex: none;
+}
+.phone:has(.full) .toolbar .talk {
+  padding: 0 14px;
+  font-size: 14px;
+  gap: 6px;
 }
 .viewtools svg {
   width: 19px;
@@ -983,8 +1060,8 @@ h3 svg {
   position: absolute;
   right: 4px;
   bottom: 4px;
-  min-height: 34px;
-  min-width: 34px;
+  min-height: 44px;
+  min-width: 44px;
 }
 .console {
   padding: 12px 14px 0;
@@ -1031,10 +1108,6 @@ h3 svg {
   background: #324361;
   max-width: 86px;
 }
-.connected small {
-  margin: 0;
-  font-size: 13px;
-}
 .group details {
   color: var(--muted);
   font-size: 14px;
@@ -1047,16 +1120,6 @@ h3 svg {
 .group details button {
   width: 100%;
   margin-top: 8px;
-}
-.phone:has(.full) .toolbar .talk {
-  position: fixed;
-  z-index: 14;
-  bottom: max(15px, env(safe-area-inset-bottom));
-  left: max(15px, env(safe-area-inset-left));
-  padding: 0 16px;
-  min-height: 40px;
-  font-size: 14px;
-  border-radius: 22px;
 }
 @media (max-width: 870px) {
   .deskgrid {
@@ -1086,44 +1149,91 @@ h3 svg {
     padding: 0 12px;
   }
 }
-@media (max-height: 550px) and (orientation: landscape) {
-  .phone {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 150px;
-    grid-template-rows: 49px auto 1fr;
-    min-height: 310px;
-    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+@media (max-width: 375px) {
+  .phoneBrand {
+    font-size: 16px;
+    gap: 6px;
   }
-  .phone header,
-  .tabs {
-    grid-column: 1/2;
+  .phoneBrand > svg {
+    display: none;
   }
   .phone header {
-    padding: 5px 12px;
+    padding-inline: 12px;
+  }
+  .intro .project {
+    font-size: 13px;
+    column-gap: 9px;
+  }
+}
+/* In landscape the Mac can use the entire height, including with browser
+   toolbars visible. Only the display list scrolls on short screens. */
+@media (orientation: landscape) and (max-height: 650px) {
+  .phone {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(132px, 17vw, 158px);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
+  .phone header,
+  .tabs,
+  .console {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .phone header {
+    grid-row: 1;
+    padding: 4px 6px;
+  }
+  .phoneBrand {
+    display: none;
+  }
+  .phone nav {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0;
+  }
+  .phone .danger {
+    padding: 0 10px;
+    min-height: 40px;
+    font-size: 13px;
+    gap: 4px;
   }
   .phone .warning {
     position: absolute;
     z-index: 5;
-    top: 44px;
+    left: env(safe-area-inset-left);
+    right: calc(clamp(132px, 17vw, 158px) + env(safe-area-inset-right));
+    top: env(safe-area-inset-top);
   }
   .tabs {
-    padding-bottom: 5px;
+    grid-row: 2;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    padding: 5px 9px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
   }
   .tabs button {
-    padding: 6px 9px;
+    flex: none;
+    min-height: 44px;
+    padding: 6px;
+    font-size: 13px;
+    gap: 5px;
   }
   .viewblock {
-    grid-row: 3;
-    min-height: 175px;
+    grid-area: 1 / 1 / 4 / 2;
+    min-height: 0;
   }
   .console {
-    grid-column: 2;
-    grid-row: 1/4;
+    grid-row: 3;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     gap: 6px;
-    padding: 10px;
+    padding: 5px 9px 9px;
   }
   .console .toolbar {
     flex-direction: column;
@@ -1131,41 +1241,124 @@ h3 svg {
   .console .voiceStatus {
     flex-direction: column;
     font-size: 12px;
+    gap: 5px;
+    padding: 0 3px;
+    min-height: 30px;
+  }
+  .console .voiceStatus > svg {
+    display: none;
   }
   .console .toolbar button {
-    min-height: 54px;
+    min-height: 48px;
+    font-size: 14px;
     flex-direction: row;
+    gap: 6px;
+    padding: 0 3px;
   }
   .console .meter {
     width: 86px;
     flex: none;
   }
+  .console .toolbar svg {
+    width: 19px;
+    height: 19px;
+  }
+  .self {
+    max-width: 88px;
+    top: 10px;
+    right: 10px;
+    max-height: min(44%, 110px);
+  }
+  .viewtools {
+    bottom: 10px;
+    right: 10px;
+  }
   .phone .empty {
-    padding: 5px;
+    padding: 6px;
   }
   .phone .bubble {
     margin: 8px;
     width: 48px;
     height: 48px;
   }
+  .home.prompt {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+    background: #1259ae;
+  }
+  .home.prompt:before {
+    background:
+      linear-gradient(90deg, #08285165, transparent 65%),
+      url(/sky.webp) center / cover no-repeat;
+  }
+  .home.prompt header {
+    position: absolute;
+    top: 0;
+    left: env(safe-area-inset-left);
+    right: env(safe-area-inset-right);
+    padding: 10px 20px;
+  }
+  .home.prompt .hero {
+    padding: 58px 18px 12px;
+    justify-content: flex-start;
+    align-items: center;
+  }
+  .home.prompt .paper {
+    padding: 18px 20px 10px;
+    max-width: min(420px, 82%);
+    border-radius: 22px;
+  }
+  .home.prompt .paper .badge {
+    display: none;
+  }
+  .home.prompt .paper h2 {
+    font-size: 24px;
+    margin: 0 0 8px;
+  }
+  .home.prompt .paper p {
+    font-size: 14px;
+    margin: 6px 0 9px;
+  }
+  .home.prompt .pending {
+    padding: 7px 0;
+    font-size: 14px;
+  }
+  .home.prompt .minor {
+    margin-top: 3px;
+  }
+  .home.prompt .brand {
+    font-size: 21px;
+  }
+  .home.prompt .brand svg {
+    width: 28px;
+    height: 28px;
+  }
+}
+@media (orientation: landscape) and (max-height: 344px) {
+  .console .voiceStatus {
+    display: none;
+  }
+  .phone header {
+    padding-block: 0;
+  }
+  .console {
+    padding-block: 3px 5px;
+  }
+  .tabs {
+    padding-block: 2px;
+    gap: 4px;
+  }
+  .tabs button {
+    min-height: 40px;
+  }
+  .console .toolbar button {
+    min-height: 44px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
     transition: none !important;
-  }
-}
-
-.phoneBrand small {
-  font-size: 12px;
-  color: #b4c4db;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.55px;
-  margin-left: 3px;
-}
-@media (max-width: 360px) {
-  .phoneBrand small {
-    display: none;
   }
 }
 
