@@ -10,6 +10,17 @@ import (
 	"testing/synctest"
 )
 
+func TestMenuPairingOrigin(t *testing.T) {
+	for local, want := range map[bool]string{false: "https://pocketdive.ai", true: "http://127.0.0.1:5173"} {
+		room, invite := newPocketRoom(local)
+		secret, ok := strings.CutPrefix(invite, want+"/#pocket=")
+		key, err := b64.DecodeString(secret)
+		if room.origin != want || !ok || err != nil || len(key) != 32 || roomForKey(want, key).id != room.id {
+			t.Fatal("menu link and signaling room must share the expected origin and fragment key")
+		}
+	}
+}
+
 func TestPocketLocalAddresses(t *testing.T) {
 	preferred := net.ParseIP("2001:db8:1::12")
 	for _, tc := range []struct {

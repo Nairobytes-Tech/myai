@@ -20,7 +20,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const webOrigin = "https://getpocketdive.vercel.app"
+const webOrigin = "https://pocketdive.ai"
 const webAddr = "127.0.0.1:49877"
 
 // A separate entry point for the *Mac* tab. No R1 identity, LAN listener,

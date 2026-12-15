@@ -4,7 +4,7 @@ import Darwin
 import ServiceManagement
 import SwiftUI
 
-let pocketdiveSite = URL(string: "https://getpocketdive.vercel.app")!
+let pocketdiveSite = URL(string: "https://pocketdive.ai")!
 
 func privateAddress() -> String? {
   var first: UnsafeMutablePointer<ifaddrs>?
@@ -406,7 +406,13 @@ func makeCode(_ invitation: String) -> NSImage? {
     switch parts[0] {
     case "pocket":
       guard pocket, popoverOpen else { return }
-      qr = makeCode(value)
+      // A mismatched helper must never send the phone to a different website.
+      guard value.hasPrefix(pocketdiveSite.absoluteString + "/#pocket="), let code = makeCode(value) else {
+        stop()
+        notice = "Couldn’t create a Pocketdive code. Reopen the app and try again."
+        return
+      }
+      qr = code
       rotate = Task { [weak self] in
         try? await Task.sleep(for: .seconds(105))
         guard !Task.isCancelled, let self, self.pocket, !self.connected, !self.pairing else { return }
