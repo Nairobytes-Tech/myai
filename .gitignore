@@ -34,3 +34,17 @@ node_modules/
 test-results/
 playwright-report/
 __pycache__/
+
+# Local credentials, device captures and debugging output
+.npmrc
+.netrc
+.dev.vars*
+.venv/
+*.keychain
+*.keychain-db
+*.token
+*.crt
+*.har
+*.mov
+*.mp4
+*.pyc

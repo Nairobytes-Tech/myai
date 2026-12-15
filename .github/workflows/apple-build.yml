@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 name: Pocketdive Apple build
 
 on:
@@ -10,13 +11,17 @@ on:
       - 'Info.plist'
       - 'Assets.xcassets/**'
       - 'Pocketdive.xcodeproj/**'
-      - 'Mac/*.swift'
+      - 'Mac/**'
+      - 'setup-mac.sh'
+      - '*.command'
       - 'Host/**'
       - 'Web/**'
-      - 'scripts/notices.py'
+      - 'LICENSE'
+      - 'scripts/**'
+      - '*.md'
       - 'ThirdParty.txt'
-      - 'Mac/Info.plist'
-      - '.github/workflows/apple-build.yml'
+      - '.github/**'
+      - '.gitignore'
 
 permissions:
   contents: read
@@ -26,6 +31,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: Host/go.mod
+          cache: false
+      - name: Scan fetched history without printing suspected secrets
+        run: |
+          GOBIN="$RUNNER_TEMP" go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          if ! "$RUNNER_TEMP/gitleaks" git . --log-opts='--all --full-history' --redact=100 --no-banner >"$RUNNER_TEMP/scan.log" 2>&1; then
+            echo "Secret scan failed. Check locally with redaction enabled and report any matches privately."
+            exit 1
+          fi
+      - name: Verify the source archive without publishing it
+        run: |
+          python3 -m unittest discover -s scripts
+          python3 scripts/source.py --output "$RUNNER_TEMP/Pocketdive-source.zip"
+
   compile:
     runs-on: macos-15
     timeout-minutes: 12
@@ -42,7 +71,9 @@ jobs:
           xcodebuild -quiet -project Pocketdive.xcodeproj -scheme Pocketdive -configuration Debug \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/iphone" \
             CODE_SIGNING_ALLOWED=NO build
-          test -f "$RUNNER_TEMP/iphone/Build/Products/Debug-iphoneos/Pocketdive.app/sky.webp"
+          app="$RUNNER_TEMP/iphone/Build/Products/Debug-iphoneos/Pocketdive.app"
+          test -f "$app/sky.webp"
+          cmp LICENSE "$app/LICENSE"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -63,4 +94,6 @@ jobs:
         run: |
           (cd Web && npm ci --ignore-scripts && npm run build)
           python3 scripts/notices.py
-          git diff --exit-code -- ThirdParty.txt Web/public/third-party.txt
+          cmp LICENSE Web/dist/license.txt
+          cmp Web/public/third-party.txt Web/dist/third-party.txt
+          git diff --exit-code -- ThirdParty.txt Web/public/third-party.txt Web/public/license.txt
