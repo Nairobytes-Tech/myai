@@ -33,10 +33,18 @@ async function complete(pc: RTCPeerConnection, desc: RTCSessionDescriptionInit) 
 // Derive a comparison code from the actual DTLS identities on this connection.
 // Each peer verifies the other's SDP fingerprint during the WebRTC handshake.
 async function compare(a: Description, b: Description) {
-  const fingerprints = [a, b].map((d) =>
-    d.sdp.match(/^a=fingerprint:sha-256 ([0-9a-f:]+)/im)?.[1].toUpperCase(),
-  )
-  if (fingerprints.some((v) => !v)) throw Error("Could not verify this connection.")
+  const fingerprints = [a, b].map((d) => {
+    const values = d.sdp
+      .split(/\r?\n/)
+      .filter((line) => /^a=fingerprint:sha-256 /i.test(line))
+      .map((line) => line.slice("a=fingerprint:sha-256 ".length).toUpperCase())
+    if (
+      !values.length ||
+      !values.every((value) => value === values[0] && /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(value))
+    )
+      throw Error("Could not verify this connection.")
+    return values[0]
+  })
   const hash = await crypto.subtle.digest("SHA-256", enc.encode(fingerprints.join("/")))
   return String(new DataView(hash).getUint32(0) % 1000000).padStart(6, "0")
 }
@@ -216,7 +224,7 @@ export class Invite extends Envelope {
       errorCorrectionLevel: "M",
       color: { dark: "#091f40", light: "#ffffff" },
     })
-    return { qr, url }
+    return { qr }
   }
   async host(pc: RTCPeerConnection, started: () => void) {
     const nonce = await this.read<string>("hello")

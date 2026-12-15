@@ -6,13 +6,11 @@ import {
   QrCode,
   X,
   ChevronRight,
-  Check,
   ScanLine,
   Camera,
   Smartphone,
   Mic,
   LockKeyhole,
-  Copy,
   ArrowUpRight,
   Monitor,
   CircleHelp,
@@ -207,7 +205,7 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
             <p>
               {native
                 ? "Keep the QR and six digits private. Use Pocketdive 0.5 or later to require approval on your Mac. End the session in the Mac menu or tap Close here."
-                : "Each browser code expires after five minutes. Compare the numbers on both devices before approving. Keep the code private."}
+                : "Each browser code expires after five minutes. Enter only the six digits shown on your own phone. Keep the code private."}
             </p>
             <p>
               Your screens, voice and camera are encrypted between devices. Pocketdive doesn’t record them.
@@ -239,7 +237,6 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
 }
 function QR({ s, restart }: { s: State; restart: () => void }) {
   const [now, setNow] = useState(Date.now())
-  const [copy, setCopy] = useState("Copy link")
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
@@ -262,53 +259,53 @@ function QR({ s, restart }: { s: State; restart: () => void }) {
             <RefreshCw size={15} />
             {s.qr ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : "–:––"}
           </button>
-          <i />
-          <button
-            disabled={!s.url}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(s.url)
-                setCopy("Copied")
-              } catch {
-                setCopy("Blocked")
-              }
-              setTimeout(() => setCopy("Copy link"), 2200)
-            }}
-          >
-            {copy === "Copied" ? <Check size={15} /> : <Copy size={15} />}
-            {copy}
-          </button>
+          <span>Keep the code private</span>
         </div>
       </div>
     </div>
   )
 }
 function Match({ s, link }: { s: State; link: Session }) {
+  const [digits, setDigits] = useState("")
   return (
     <div className="paper match">
       <div className="badge">
         <ShieldCheck />
       </div>
-      <h2>{native ? "Enter this on your Mac" : s.phone ? "Check your Mac" : "Is this your phone?"}</h2>
-      <p>
-        {native
-          ? "Type these six digits in the Pocketdive menu on your own Mac. Never send them to anyone."
-          : s.phone
-            ? "Compare these numbers and approve the connection on your Mac."
-            : "Approve only if these six digits match the ones on your phone."}
-      </p>
-      <div className="digits">
-        {s.code.slice(0, 3)} {s.code.slice(3)}
-      </div>
+      <h2>{s.phone ? "Enter this on your Mac" : "Check your phone"}</h2>
       {s.phone ? (
-        <div className="pending">
-          <LoaderCircle className="spin" />
-          Waiting for approval
-        </div>
+        <>
+          <p>
+            {native
+              ? "Type these six digits in the Pocketdive menu on your own Mac."
+              : "Type these six digits in the Pocketdive tab on your own computer."}{" "}
+            Never send them to anyone.
+          </p>
+          <div className="digits">
+            {s.code.slice(0, 3)} {s.code.slice(3)}
+          </div>
+          <div className="pending">
+            <LoaderCircle className="spin" />
+            Waiting for approval
+          </div>
+        </>
       ) : (
-        <button className="primary big" onClick={link.approve}>
-          Approve connection <ChevronRight size={19} />
-        </button>
+        <>
+          <p>Enter the six digits on your own phone. Never use a code someone sent you.</p>
+          <input
+            className="digits"
+            aria-label="Six digits from your phone"
+            autoFocus
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="000 000"
+            value={digits}
+            onChange={(e) => setDigits(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          />
+          <button className="primary big" disabled={digits.length !== 6} onClick={() => link.approve(digits)}>
+            Connect my phone <ChevronRight size={19} />
+          </button>
+        </>
       )}
       <button className="minor" onClick={() => link.end("Pairing canceled.")}>
         {s.phone ? "Cancel" : "Decline"}

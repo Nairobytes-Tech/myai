@@ -10,7 +10,6 @@ export type State = {
   phone: boolean
   code: string
   qr: string
-  url: string
   expires: number
   message: string
   alert: string
@@ -28,7 +27,6 @@ const init = (phone: boolean): State => ({
   phone,
   code: "",
   qr: "",
-  url: "",
   expires: 0,
   message: "",
   alert: "",
@@ -310,7 +308,7 @@ export class Session {
   }
   private connecting = () => {
     if (this.closed || this.state.phase === "reconnecting") return
-    this.patch({ phase: "connecting", qr: "", url: "" })
+    this.patch({ phase: "connecting", qr: "" })
     this.wait = window.setTimeout(
       () => this.end("Couldn’t reach the other device. Check your connection and scan a fresh code."),
       35000,
@@ -380,9 +378,9 @@ export class Session {
         this.bind(pc.createDataChannel("pocketdive"))
         if (recovering) await invite.create(secret!)
         else {
-          const { qr, url } = await invite.open()
+          const { qr } = await invite.open()
           if (!current()) return
-          this.patch({ qr, url, expires: invite.expires, phase: "waiting" })
+          this.patch({ qr, expires: invite.expires, phase: "waiting" })
         }
         code = await invite.host(pc, () => {
           if (current()) this.connecting()
@@ -417,6 +415,7 @@ export class Session {
     if (this.state.phase !== "connecting" || !this.state.code) return
     clearTimeout(this.wait)
     this.invite.dispose()
+    this.wait = window.setTimeout(() => this.end("Pairing expired. Scan a new code on your Mac."), 60000)
     this.patch({ phase: "check" })
   }
   private bind(c: RTCDataChannel) {
@@ -489,8 +488,12 @@ export class Session {
     this.live()
     this.send({ type: "approved", resume: this.recovery!.secret })
   }
-  approve = () => {
+  approve = (digits: string) => {
     if (this.phone || this.state.phase !== "check") return
+    if (!/^[0-9]{6}$/.test(digits) || digits !== this.state.code) {
+      this.end("That code didn’t match. Scan a new code to try again.")
+      return
+    }
     this.allow()
   }
   private async receive(raw: string) {
