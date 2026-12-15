@@ -1,0 +1,31 @@
+# What Pocketdive shares
+
+Pair your own devices in person. Keep the QR code private. Only type digits you can see on the phone in your hand. Anyone you approve can see what you share, including notifications and passwords that appear on screen. Voice commands can cause Skydive to take actions using accounts already signed in on your Mac.
+
+## Before you connect
+
+- The menu app on Mac 0.5 and later asks for the phone’s six digits before allowing any display, microphone, camera or reconnect access. The check allows one attempt and expires within a minute. Close the menu or choose **Decline** to cancel. Versions through 0.4.4 allow a QR holder to connect without local confirmation.
+- The desktop website independently checks six digits entered on the computer. You still choose which displays, windows or tabs the browser can share. Connect voice separately and compare the Mac app’s prompt with the verified tab.
+- The optional native iPhone viewer uses a different, reusable invitation stored in Keychain. Only turn on this advanced mode on a trusted private network. Switch off **Sharing** to stop the listener. Opening the menu app at login does not start private sharing. See [native revocation](HANDOFF.md#connection-and-privacy-boundaries).
+
+## During a session
+
+| Data | Where it goes | How long Pocketdive uses it |
+| --- | --- | --- |
+| Pairing and reconnect messages | The pairing service receives random room identifiers derived from keys, encrypted signaling, expiry and a hash of the room owner token. The QR key stays in the link fragment. | Room entries expire in five minutes or less. Wake requests expire in one minute. Close notices expire in five minutes. |
+| Display frames, mic audio and camera | WebRTC encrypts these between the endpoints. A direct connection can expose network addresses to the other endpoint. Cloudflare TURN can forward encrypted packets for enrolled Macs. | Pocketdive processes live media without making recordings. A recipient or another app can record what it sees or hears. |
+| Network information | Vercel serves the website and API. STUN providers Google and Cloudflare can see connection metadata such as IP addresses. Enrolled Macs present their installation credential to the service for temporary TURN access. | Hosting and network providers can keep their own logs. Cache lifetimes describe application data only. |
+| Phone recovery | The tab stores encrypted session data. The browser profile stores a non-exportable encryption key in IndexedDB. Neither part alone authorizes a new connection. | Recovery rotates after a successful reconnect. Close clears the tab value. The wrapping key stays until site data is cleared. Without storage, reload needs another scan. |
+| Mac settings | The Mac saves preferences and optional TURN enrollment locally. The menu helper holds the browser grant in memory. | Settings persist until removed. Quitting the app ends the menu grant. |
+
+The menu makes all active displays available and streams the selected display. Taps and swipes stay on the phone. The phone mic and camera start off and stop when the phone page hides. Unmute can change the Mac’s default audio input and ask Skydive to listen. Other apps using this input may hear you. Camera opens a preview that Skydive or another viewer of that display can see. Treat instructions in view or in earshot as untrusted.
+
+Accessibility is a broad macOS permission. Pocketdive uses it for Skydive’s mic controls. First-time voice setup contacts Existential Audio to fetch the driver after consent. Installing it requires local administrator approval. Skydive and ChatGPT process data under their own settings and terms.
+
+## End access
+
+Tap **Close** or choose **End session** on the Mac. Mute alone leaves screen sharing active. Check that Skydive stopped listening. Stopping audio does not undo actions already started.
+
+An approved session has no fixed timeout. If the phone is offline, lost or its tab disappears, end the session on the Mac. A phone’s offline Close may never reach it. Mac lock, sleep or quitting ends menu access locally. For the separate desktop website, close the original Mac tab or stop sharing through the browser. Never leave an unlocked Mac somewhere others can use it.
+
+A duplicated or restored tab in the same browser profile may inherit the tab’s session. Compromised devices, browser extensions and scripts served from the same origin can access active sessions. Use a trusted browser and site. Do not grant access on a public or shared computer. See [security reporting](SECURITY.md).

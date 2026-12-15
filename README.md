@@ -1,20 +1,28 @@
 # Pocketdive
 
-**Skydive in your pocket.** Open the menu on your Mac, scan with your iPhone and see your screens in your phone’s browser. Talk to Skydive or show it what your phone camera sees. Touch gestures stay on your phone.
+**Skydive in your pocket.** Scan the Mac menu’s QR code, enter the six digits from your phone on your Mac and see your displays in your phone browser. Talk to Skydive or show it what your phone camera sees. Touch gestures stay on your phone.
 
 ![Pocketdive sky and parachute](Web/public/sky.webp)
 
 ## Set up once
 
-Open **Pocketdive.app** on an Apple silicon Mac running macOS 14 or newer. If you have **Pocketdive-Mac.zip**, unzip it and move the app to Applications. This is a [private development build](HANDOFF.md).
+You need an Apple silicon Mac with macOS 14 or later. [Build the menu app](HANDOFF.md#2-build-without-sharing-the-mac) with the macOS Command Line Tools and Go 1.26.12 or newer. Run the following from the project root.
+
+```sh
+bash setup-mac.sh
+```
+
+Move the resulting **Pocketdive.app** to Applications and open it. A local development build is ad hoc signed. Use your own build or a verified, notarized release. Never disable Gatekeeper to run someone else’s copy.
 
 - Open [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) in ChatGPT if prompted. Allow **Screen Recording** to see your displays.
-- For voice, choose **Agree & Install** only if prompted. The included microphone needs administrator approval and a restart on first install. **View license** shows the full terms.
+- For voice, choose **Agree & Install** only if prompted. Pocketdive downloads the pinned BlackHole 2ch driver from its publisher. First install needs administrator approval and a restart. **View license** shows the full terms.
 - Allow **Accessibility** so Pocketdive can control Skydive’s mic. You can also **Continue without voice** to use just your screens and camera.
 
 ## Connect
 
-Click the parachute in the Mac menu bar. Scan the QR with your iPhone camera and tap the link. Keep the menu open until the connection starts. **Anyone who scans the code can see your displays.** Closing the menu before pairing cancels that code.
+Click the parachute in the Mac menu bar. Scan the QR with your iPhone camera and tap the link. **Enter the six digits shown on your own phone into the menu**, then click **Connect my phone**. Never use digits someone sent you. A wrong answer, dismissing the menu or waiting a minute cancels the attempt. Older Mac builds through 0.4.4 lack this check. Update before sharing.
+
+Approving gives that phone access to every connected display and, when enabled, voice commands to Skydive. Pair in private. If an unexpected prompt appears, decline it. [See how pairing and recovery work](PRIVACY.md).
 
 The main display opens automatically. Tap a screen to switch displays. Turn your phone sideways for a wider view with controls on the right. Pinch to zoom, drag to pan or double-tap to fill. For a newly attached display, reconnect. Keep your Mac awake and unlocked.
 
@@ -32,10 +40,14 @@ The phone never sends clicks or keystrokes. There is no Mac audio return. If a d
 
 ## Leave home with an active session
 
-Pair before leaving. With Mac 0.4.4, an approved session has no fixed time limit. Leave the Mac awake, unlocked and physically secure. Keep the same phone tab. If you switch apps, lock your phone or lose service, return to that tab. Pocketdive reconnects automatically and returns to the selected display when available. You can refresh the phone page if your browser allows tab storage. Turn the mic or camera back on when you’re ready.
+Pair before leaving. With Mac 0.5, an approved session has no fixed time limit. Leave the Mac awake, unlocked and physically secure. Keep the same phone tab. If you switch apps, lock your phone or lose service, return to that tab. Pocketdive reconnects automatically and returns to the selected display when available. You can refresh the phone page if your browser allows tab storage. Turn the mic or camera back on when you’re ready.
 
-Use **Close** on the phone or **End session** on the Mac when finished. The phone keeps a rotating key in this tab so it can recover from a reload. If you lose the tab or clear its data, end the session on your Mac and scan again. Locking the Mac, sleeping it or quitting Pocketdive ends the menu session. For a connection started from the desktop website, keep the original Mac tab open without refreshing it.
+Use **Close** on the phone or **End session** on the Mac when finished. The phone encrypts its rotating reconnect key in tab storage using a key held by the browser profile. If storage is unavailable, keep the tab open without refreshing. If you lose the tab or clear its data, end the session on your Mac and scan again. Locking the Mac, sleeping it or quitting Pocketdive ends the menu session. For a connection started from the desktop website, keep the original Mac tab open without refreshing it.
 
 [Connection paths and limits](ARCHITECTURE.md) · [Developer handoff](HANDOFF.md) · [Web development and deployment](Web/README.md)
+
+## Contribute
+
+[Contribution guide](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [Release checklist](RELEASING.md) · [Host notices](ThirdParty.txt) · [Web notices](Web/public/third-party.txt)
 
 Pocketdive is an independent beta. Skydive requires a supported Mac and ChatGPT account. No affiliation with OpenAI.
