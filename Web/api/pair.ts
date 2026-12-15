@@ -54,6 +54,24 @@ export default {
     if (!isToken(body?.id)) return reply({}, 400)
     const { id, action, slot, box, owner } = body
     const key = (name: string) => id + "-" + name
+    // A disconnected Mac checks for a sealed, one-use room key. These
+    // short-lived messages cannot create rooms or issue TURN credentials.
+    // Keep Close separate so even a late wake request cannot overwrite it.
+    if (action === "resume") {
+      if (!slot && !box) {
+        const [wake, closed] = await Promise.all([db.get(key("wake")), db.get(key("close"))])
+        return reply({ box: wake || null, closed: closed || null })
+      }
+      if (
+        (slot !== "wake" && slot !== "close") ||
+        typeof box !== "string" ||
+        !/^[a-zA-Z0-9+/=]{40,128}$/.test(box)
+      )
+        return reply({}, 400)
+      if (limited(req, "resume", 36)) return reply({}, 429)
+      await db.set(key(slot), box, { ttl: slot === "wake" ? 60 : 300, name: "rejoin" })
+      return reply({ ok: true })
+    }
     const room = (await db.get(key("room"))) as Room | null
     if (action === "create") {
       if (!isToken(owner) || room) return reply({}, 409)

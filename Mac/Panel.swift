@@ -162,7 +162,7 @@ struct Panel: View {
     VStack(alignment: .leading, spacing: 14) {
       heading(m.recovering ? "Reconnecting…" : m.connected ? "iPhone connected" : "Connecting…", "iphone.gen3")
       if m.recovering {
-        detail("Sharing is paused. Keep the page open on your iPhone. We’ll try to reconnect for two minutes.")
+        detail("Sharing is paused. Return to the same tab on your iPhone to reconnect.")
       } else if m.pocket {
         detail(m.offeredDisplays == 1 ? "Your Mac display is visible on your phone." :
           m.offeredDisplays == 2 ? "Both displays are available on your phone." :

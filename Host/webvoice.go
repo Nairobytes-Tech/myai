@@ -71,7 +71,6 @@ func runWebVoice(demo bool) error {
 	select {
 	case <-done:
 	case <-h.finished:
-	case <-time.After(2 * time.Hour):
 	}
 	return nil
 }
@@ -149,6 +148,29 @@ func (h *voiceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	defer mute()
+	// Browser timers can be throttled while another Mac tab is in front.
+	// A WebSocket pong proves the local socket is alive even then. It must
+	// never extend the much shorter deadline for active microphone audio.
+	c.SetPongHandler(func(string) error {
+		if speaking {
+			return nil
+		}
+		return c.SetReadDeadline(time.Now().Add(16 * time.Second))
+	})
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	go func() {
+		for {
+			select {
+			case <-h.finished:
+				return
+			case <-ticker.C:
+				if c.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)) != nil {
+					return
+				}
+			}
+		}
+	}()
 	var meter, window, last time.Time
 	frames := 0
 	for {

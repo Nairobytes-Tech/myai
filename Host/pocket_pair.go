@@ -31,6 +31,7 @@ type pocketRoom struct {
 }
 type pocketReply struct {
 	Box        string
+	Closed     string
 	Turn       bool
 	ICEServers []webrtc.ICEServer
 }
@@ -44,20 +45,22 @@ func newPocketRoom(local bool) (*pocketRoom, string) {
 		origin = "http://127.0.0.1:5173"
 	}
 	key := make([]byte, 32)
-	owner := make([]byte, 32)
 	rand.Read(key)
+	return roomForKey(origin, key), origin + "/#pocket=" + b64.EncodeToString(key)
+}
+func roomForKey(origin string, key []byte) *pocketRoom {
+	owner := make([]byte, 32)
 	rand.Read(owner)
 	digest := sha256.Sum256(key)
 	block, _ := aes.NewCipher(key)
 	box, _ := cipher.NewGCM(block)
 	client := &http.Client{Timeout: 9 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	room := &pocketRoom{origin, hex.EncodeToString(digest[:]), hex.EncodeToString(owner), box, client}
-	return room, origin + "/#pocket=" + b64.EncodeToString(key)
+	return &pocketRoom{origin, hex.EncodeToString(digest[:]), hex.EncodeToString(owner), box, client}
 }
 func (r *pocketRoom) api(ctx context.Context, action, slot, box string) (pocketReply, error) {
 	var result pocketReply
 	data := map[string]string{"id": r.id, "action": action, "slot": slot, "box": box}
-	if action != "read" {
+	if action != "read" && action != "resume" {
 		data["owner"] = r.owner
 	}
 	body, _ := json.Marshal(data)
@@ -102,15 +105,7 @@ func (r *pocketRoom) read(ctx context.Context, slot string, to any) error {
 		} else {
 			retries = 0
 			if result.Box != "" {
-				data, e := base64.StdEncoding.DecodeString(result.Box)
-				if e != nil || len(data) < 28 {
-					return pairingFailed
-				}
-				plain, e := r.box.Open(nil, data[:12], data[12:], []byte(slot))
-				if e != nil {
-					return pairingFailed
-				}
-				return json.Unmarshal(plain, to)
+				return r.open(slot, result.Box, to)
 			}
 		}
 		select {
@@ -120,19 +115,37 @@ func (r *pocketRoom) read(ctx context.Context, slot string, to any) error {
 		}
 	}
 }
+func (r *pocketRoom) open(slot, box string, to any) error {
+	data, err := base64.StdEncoding.DecodeString(box)
+	if err != nil || len(data) < 28 {
+		return pairingFailed
+	}
+	plain, err := r.box.Open(nil, data[:12], data[12:], []byte(slot))
+	if err != nil {
+		return pairingFailed
+	}
+	return json.Unmarshal(plain, to)
+}
+func (r *pocketRoom) seal(slot string, value any) (string, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	iv := make([]byte, 12)
+	rand.Read(iv)
+	data := r.box.Seal(iv, iv, raw, []byte(slot))
+	return base64.StdEncoding.EncodeToString(data), nil
+}
 func (r *pocketRoom) offer(ctx context.Context, nonce string, desc *webrtc.SessionDescription, ice []webrtc.ICEServer) error {
 	value := map[string]any{"nonce": nonce, "offer": desc}
 	if len(ice) > 0 {
 		value["iceServers"] = ice
 	}
-	raw, err := json.Marshal(value)
+	ciphertext, err := r.seal("offer", value)
 	if err != nil {
 		return err
 	}
-	iv := make([]byte, 12)
-	rand.Read(iv)
-	data := r.box.Seal(iv, iv, raw, []byte("offer"))
-	_, err = r.api(ctx, "send", "offer", base64.StdEncoding.EncodeToString(data))
+	_, err = r.api(ctx, "send", "offer", ciphertext)
 	return err
 }
 

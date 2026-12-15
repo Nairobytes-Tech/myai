@@ -10,6 +10,7 @@ import QRCode from "qrcode"
 const moveToTURN = process.env.HANDOFF === "turn"
 const handoff = !!process.env.HANDOFF
 const forced = process.env.POCKETDIVE_TEST_TURN_ONLY === "1"
+let recovering = false
 let paths = [],
   invitations = 0
 const local = !process.env.PRODUCTION
@@ -73,6 +74,8 @@ events.on("line", (line) => {
   if (line.startsWith("peak ")) peak = Math.max(peak, Number(line.slice(5)))
   if (line === "photo -") hidden = true
   else if (line.startsWith("photo ") && Buffer.from(line.slice(6), "base64").length > 500) photos++
+  if (line === "recovering 1") recovering = true
+  if (line === "recovering 0") recovering = false
   if (line === "session -") ended = true
   if (line.startsWith("error ")) console.log("Test host reported", line.slice(6, 20))
 })
@@ -352,8 +355,100 @@ try {
     }
     console.log("PASS recovered without a new QR, camera and mic remained off, screen and speech resumed")
   }
+  if (process.env.REJOIN) {
+    let failures = 0
+    if (process.env.FLAKY)
+      await page.route("**/api/pair", async (route) => {
+        const body = route.request().postDataJSON()
+        if (body.action === "resume" && body.slot === "wake" && failures < 2) {
+          failures++
+          await route.fulfill({ status: 503, json: {} })
+          return
+        }
+        await route.continue()
+      })
+    await button("Screen 2").click()
+    await seeDisplay(true)
+    const mediaOff = async () => {
+      await button("Unmute").waitFor()
+      assert.equal(await button("Camera").getAttribute("aria-pressed"), "false")
+      assert.equal(await button("Unmute").getAttribute("aria-pressed"), "false")
+      assert.equal(await button("Screen 2").getAttribute("aria-pressed"), "true")
+      assert(!audio && !ended && invitations === 1)
+    }
+    const remember = () =>
+      page.evaluate(async () => {
+        const raw = sessionStorage.getItem("pocketdive.rejoin.v1")
+        if (!raw || location.hash || localStorage.length) return ""
+        return Array.from(
+          new Uint8Array(
+            await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.parse(raw).key)),
+          ),
+        ).join(",")
+      })
+    const key = await remember()
+    assert(key)
+    if (!silent) {
+      await button("Unmute").click()
+      await until(() => audio, "mic active before hiding")
+    }
+    const before = photos
+    await button("Camera").click()
+    await until(() => photos > before, "camera active before hiding")
+    hidden = false
+    const background = async (value) =>
+      page.evaluate((hidden) => {
+        Object.defineProperty(document, "hidden", { get: () => hidden, configurable: true })
+        document.dispatchEvent(new Event("visibilitychange"))
+      }, value)
+    await background(true)
+    await until(() => !audio && hidden, "mic and camera released on hide")
+    await page.context().setOffline(true)
+    await page.evaluate(() => window.testPeer.close())
+    await until(() => recovering, "Mac waiting for same phone")
+    const gap = Number(process.env.GAP_SECONDS || 2)
+    console.log("Pausing the hidden phone for", gap, "seconds")
+    await wait(gap * 1000)
+    assert(recovering && !ended && !audio)
+    await page.context().setOffline(false)
+    await background(false)
+    await seeDisplay(true)
+    await mediaOff()
+    if (process.env.FLAKY) assert.equal(failures, 2)
+    const next = await remember()
+    assert(next && key !== next, "expected a fresh recovery key")
+    console.log("PASS phone returned to Screen 2 after", gap, "seconds without another scan")
+    await page.reload()
+    await seeDisplay(true)
+    await mediaOff()
+    assert((await remember()) !== next, "refresh did not rotate the key")
+    assert.equal(paths.length, handoff ? 4 : 3)
+    console.log("PASS same-tab reload, rotated key and retained display, voice and camera stayed off")
+  }
   if (moveToTURN) assert.equal(paths[1], "turn")
-  if (forced) assert.deepEqual(paths, handoff ? ["turn", "turn"] : ["turn"])
+  if (forced) assert(paths.length > 0 && paths.every((p) => p === "turn"))
+  if (process.env.END_OFFLINE) {
+    // No channel is available for "bye". Exercise both directions of
+    // authenticated revocation without allowing a new transport to start.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { get: () => true, configurable: true })
+      document.dispatchEvent(new Event("visibilitychange"))
+      window.testPeer.close()
+    })
+    await page.getByText("Reconnecting…", { exact: true }).waitFor()
+    await until(() => recovering, "waiting for phone")
+    if (process.env.END_OFFLINE === "mac") {
+      host.stdin.end()
+      await until(() => ended, "Mac ended")
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { get: () => false, configurable: true })
+        document.dispatchEvent(new Event("visibilitychange"))
+      })
+      await page.getByText("Session closed").waitFor()
+    } else await button("Close").click()
+    await until(() => ended, "revocation while disconnected")
+    console.log("PASS", process.env.END_OFFLINE, "ended a session with no live transport")
+  }
   if (process.env.LAG) {
     // An explicit Close must reach the Mac before either channel is torn down.
     await page.evaluate(() => {
@@ -369,8 +464,9 @@ try {
       }
     })
   }
-  await button("Close").click()
+  if (!process.env.END_OFFLINE) await button("Close").click()
   await until(() => ended, "session end")
+  assert(await page.evaluate(() => sessionStorage.getItem("pocketdive.rejoin.v1") === null))
   if (process.env.LAG) console.log("PASS delayed Close ended the Mac session")
   await page.goto(scan)
   await page.getByText("Session closed").waitFor()

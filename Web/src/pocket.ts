@@ -17,13 +17,15 @@ export class Pocket {
   private length = 0
   private heartbeat?: number
   private lastPong = 0
+  private lastRequest = 0
+  private lastFrame = 0
   private ctx?: AudioContext
   private mic?: AudioWorkletNode
   private cameraTimer?: number
   private source?: HTMLVideoElement
   private closed = false
   constructor(
-    private welcome: (count: number, voice: boolean, resume?: string) => void,
+    private welcome: (count: number, voice: boolean, resume?: string, rejoin?: boolean) => void,
     private warn: (text: string) => void,
     private end: () => void,
     private lost: () => void,
@@ -40,8 +42,10 @@ export class Pocket {
           this.lastPong = Date.now()
           return
         }
-        if (data === "screen-error")
+        if (data === "screen-error") {
+          this.lastFrame = Date.now()
           return this.warn("Allow screen sharing in Pocketdive on your Mac, then reconnect.")
+        }
         if (data === "muted") return this.muted()
         if (data === "ended" || data === "audio-error") return this.end()
         try {
@@ -72,12 +76,18 @@ export class Pocket {
             this.live = true
             this.lastPong = Date.now()
             this.heartbeat = window.setInterval(() => {
-              if (Date.now() - this.lastPong > 15000) this.lost()
-              else this.send("ping")
+              if (Date.now() - this.lastPong > 15000) return this.lost()
+              this.send("ping")
+              // A dropped image load event must not freeze an otherwise healthy view.
+              if (!document.hidden && this.view) {
+                if (Date.now() - this.lastFrame > 20000) return this.lost()
+                if (Date.now() - this.lastRequest > 5500) this.requestFrame()
+              }
             }, 4000)
             this.sync = msg.voice === true && msg.sync === true
             this.status(this.sync ? "idle" : "off")
-            this.welcome(msg.count, msg.voice === true, msg.resume)
+            this.welcome(msg.count, msg.voice === true, msg.resume, msg.rejoin === true)
+            this.send("ping")
           }
         } catch {
           this.end()
@@ -106,12 +116,33 @@ export class Pocket {
     }
   }
   private send(msg: string) {
-    if (this.control?.readyState === "open") this.control.send(msg)
+    if (this.control?.readyState === "open") {
+      try {
+        this.control.send(msg)
+      } catch {
+        if (!this.closed) this.lost()
+      }
+    }
+  }
+  foreground() {
+    if (this.closed || !this.live) return
+    if (Date.now() - this.lastPong > 15000) return this.lost()
+    this.send("ping")
+    this.lastFrame = Date.now()
+    this.requestFrame()
+  }
+  private requestFrame() {
+    if (!this.view || this.closed || !this.live || document.hidden) return
+    this.lastRequest = Date.now()
+    this.send("frame " + this.selected)
   }
   attach = (index: number, element: HTMLImageElement | null) => {
     this.view = element || undefined
     this.selected = index
-    if (element && this.live) this.send("frame " + index)
+    if (element) {
+      this.lastFrame = Date.now()
+      this.requestFrame()
+    }
   }
   private image(data: ArrayBuffer) {
     if (!(data instanceof ArrayBuffer) || data.byteLength < 3 || data.byteLength > 12290) return this.end()
@@ -125,6 +156,7 @@ export class Pocket {
     if (this.length > 2097152) return this.end()
     this.parts.push(data.slice(2))
     if (msg[1] !== 1) return
+    this.lastFrame = Date.now()
     const next = URL.createObjectURL(new Blob(this.parts, { type: "image/jpeg" }))
     this.parts = []
     this.length = 0
@@ -132,7 +164,7 @@ export class Pocket {
     this.url = next
     const target = this.view
     target.onload = target.onerror = () => {
-      if (target === this.view && next === this.url && !this.closed) this.send("frame " + this.selected)
+      if (target === this.view && next === this.url) this.requestFrame()
     }
     target.src = next
   }
@@ -153,7 +185,9 @@ export class Pocket {
       const ch = this.control
       if (this.mic === node && ch?.readyState === "open" && ch.bufferedAmount < 10000) ch.send(data)
     }
-    node.onprocessorerror = () => this.end()
+    node.onprocessorerror = () => {
+      if (!this.closed && this.mic === node) this.muted()
+    }
     ctx
       .createMediaStreamSource(new MediaStream([track]))
       .connect(node)

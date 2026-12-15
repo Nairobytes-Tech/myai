@@ -21,7 +21,7 @@ async function connect(secret, source = origin) {
 const timer = setTimeout(() => {
   console.error("Voice test timeout")
   process.exit(1)
-}, 22000)
+}, 45000)
 for (const mode of ["allow", "deny", "stall", "bad-frame", "parent-exit"]) {
   const secret = key()
   const host = await startDemo(secret)
@@ -48,6 +48,16 @@ for (const mode of ["allow", "deny", "stall", "bad-frame", "parent-exit"]) {
       host.approve(code)
       assert.equal(JSON.parse((await reply)[0].toString()).stage, "ready")
       await assert.rejects(connect(secret))
+      if (mode === "allow") {
+        // No JS heartbeats for longer than the socket's 16-second read
+        // deadline. Only WebSocket control pongs keep this idle tab alive.
+        let pings = 0
+        ws.on("ping", () => pings++)
+        await wait(17500)
+        assert(pings >= 3 && ws.readyState === WebSocket.OPEN)
+        assert(!host.events.includes("voice 1"))
+        console.log("PASS authenticated voice stayed idle through throttled browser timers")
+      }
       const frame = Buffer.alloc(960)
       frame.writeInt16LE(-17121, 0)
       ws.send(frame)

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image/jpeg"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -35,12 +36,78 @@ func runPocket(demo, local bool, displays string, viewOnly, syncVoice bool) erro
 	if demo {
 		ids = []uint32{1, 2}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
-	defer cancel()
-	armed := make(chan struct{}, 1)
 	voice := &pocketVoice{enabled: syncVoice && !viewOnly, updates: make(chan string, 8)}
+	ctx, cancel, armed := watchPanel(os.Stdin, voice)
+	defer cancel()
+	room, qr := newPocketRoom(local)
+	// The first handshake is still short-lived. After approval the parent
+	// pipe owns the lifetime, including while a phone tab is suspended.
+	var recovery *pocketRecovery
+	started := false
+	defer func() {
+		if started {
+			emit("session", "-")
+			if recovery != nil {
+				recovery.end()
+			}
+		}
+	}()
+	for {
+		if recovery != nil {
+			var err error
+			room, err = recovery.wait(ctx)
+			if err != nil {
+				return nil
+			}
+		}
+		next, link := newPocketRoom(local)
+		_, secret, _ := strings.Cut(link, "#pocket=")
+		onReady := func(ctx context.Context) error {
+			if started {
+				emit("recovering", "0")
+				recovery = &pocketRecovery{room: next, previous: recovery.room, last: recovery.last}
+				return nil
+			}
+			started = true
+			emit("session", "pocket")
+			select {
+			case <-armed:
+				recovery = &pocketRecovery{room: next}
+				return nil
+			case <-time.After(6 * time.Second):
+				return pairingFailed
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		// Until the first control packet acknowledges the new welcome, a
+		// disconnect may leave the phone holding the previous recovery key.
+		confirmed := func() { recovery.previous = nil }
+		err := connectPocket(ctx, room, qr, secret, onReady, confirmed, demo, viewOnly, ids, voice)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if started && errors.Is(err, errRejoin) {
+			// This attempt's room expired or ICE failed. A fresh phone
+			// request uses an independent key, never the original QR.
+			continue
+		}
+		if !started || !errors.Is(err, transportLost) {
+			return err
+		}
+		emit("photo", "-")
+		emit("recovering", "1")
+		qr = ""
+	}
+}
+
+// The lifetime belongs to the parent process. The visible acknowledgment
+// must still come from that process before the first frame can be requested.
+func watchPanel(parent io.Reader, voice *pocketVoice) (context.Context, context.CancelFunc, <-chan struct{}) {
+	ctx, cancel := context.WithCancel(context.Background())
+	armed := make(chan struct{}, 1)
 	go func() {
-		in := bufio.NewScanner(os.Stdin)
+		in := bufio.NewScanner(parent)
 		for in.Scan() {
 			if in.Text() != "visible" {
 				if voice.accept(in.Text()) {
@@ -55,51 +122,13 @@ func runPocket(demo, local bool, displays string, viewOnly, syncVoice bool) erro
 		}
 		cancel()
 	}()
-	room, qr := newPocketRoom(local)
-	// A resume key is delivered over the established DTLS channel, never in
-	// the original QR or a URL. Each successful connection rotates it. All
-	// retries share the same parent, display allowlist and two-hour deadline.
-	started := false
-	defer func() {
-		if started {
-			emit("session", "-")
-		}
-	}()
-	for {
-		next, link := newPocketRoom(local)
-		_, secret, _ := strings.Cut(link, "#pocket=")
-		onReady := func(ctx context.Context) error {
-			if started {
-				emit("recovering", "0")
-				return nil
-			}
-			started = true
-			emit("session", "pocket")
-			select {
-			case <-armed:
-				return nil
-			case <-time.After(6 * time.Second):
-				return pairingFailed
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		err := connectPocket(ctx, room, qr, secret, onReady, demo, viewOnly, ids, voice)
-		if ctx.Err() != nil {
-			return nil
-		}
-		if !started || !errors.Is(err, transportLost) {
-			return err
-		}
-		emit("photo", "-")
-		emit("recovering", "1")
-		room, qr = next, ""
-	}
+	return ctx, cancel, armed
 }
 
 var transportLost = errors.New("connection interrupted")
+var errRejoin = errors.New("rejoin interrupted")
 
-func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, onReady func(context.Context) error, demo, viewOnly bool, ids []uint32, voice *pocketVoice) error {
+func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, onReady func(context.Context) error, confirmed func(), demo, viewOnly bool, ids []uint32, voice *pocketVoice) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var channel, pictures *webrtc.DataChannel
@@ -160,12 +189,16 @@ func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, 
 		})
 		return nil
 	}
-	pairing, expire := context.WithTimeout(ctx, 2*time.Minute)
+	timeout, failed := 2*time.Minute, pairingFailed
+	if qr == "" {
+		timeout, failed = 25*time.Second, errRejoin
+	}
+	pairing, expire := context.WithTimeout(ctx, timeout)
 	defer expire()
 	pc, err := room.negotiate(pairing, qr, bind, demo && os.Getenv("POCKETDIVE_TEST_TURN_ONLY") == "1")
 	if err != nil {
-		room.end()
-		return pairingFailed
+		go room.end()
+		return failed
 	}
 	defer pc.Close()
 	go room.end()
@@ -173,7 +206,7 @@ func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, 
 		select {
 		case <-ready:
 		case <-pairing.Done():
-			return pairingFailed
+			return failed
 		}
 	}
 	// The scanning client has proved possession of the QR key and completed
@@ -184,7 +217,7 @@ func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, 
 			return pairingFailed
 		}
 	case <-pairing.Done():
-		return pairingFailed
+		return failed
 	}
 	if err := onReady(ctx); err != nil {
 		return err
@@ -199,7 +232,7 @@ func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, 
 			}
 		}
 	}
-	err = servePocket(ctx, cancel, demo, viewOnly, ids, channel, pictures, packets, photos, secret, voice)
+	err = servePocket(ctx, cancel, demo, viewOnly, ids, channel, pictures, packets, photos, secret, voice, confirmed)
 	cancel()
 	if !errors.Is(err, transportLost) || parent.Err() != nil {
 		// Tell Safari that an intentional stop must not start a recovery.
@@ -231,14 +264,14 @@ func sendPicture(dc *webrtc.DataChannel, id int, b []byte) error {
 	return nil
 }
 
-func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly bool, ids []uint32, dc, images *webrtc.DataChannel, packets <-chan webrtc.DataChannelMessage, photos <-chan []byte, resume string, voice *pocketVoice) error {
+func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly bool, ids []uint32, dc, images *webrtc.DataChannel, packets <-chan webrtc.DataChannelMessage, photos <-chan []byte, resume string, voice *pocketVoice, confirmed func()) error {
 	send := func(s string) {
 		if dc.SendText(s) != nil {
 			cancel()
 		}
 	}
 	driver := !viewOnly && (demo || cableAvailable())
-	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver, "resume": resume, "sync": driver && voice.enabled})
+	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver, "resume": resume, "rejoin": true, "sync": driver && voice.enabled})
 	send(string(info))
 	// Limit capture to one outstanding frame. A slow phone cannot grow a queue.
 	requests := make(chan int, 1)
@@ -334,6 +367,10 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 			}
 			photo = nil
 		case m := <-packets:
+			if confirmed != nil {
+				confirmed()
+				confirmed = nil
+			}
 			lastSignal = time.Now()
 			count++
 			if count > 160 {
