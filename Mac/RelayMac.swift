@@ -216,6 +216,12 @@ func makeCode(_ invitation: String) -> NSImage? {
       case "invalid": bridgeState = "Invalid address"
       default: bridgeState = "Reconnecting…"
       }
+    case "route":
+      if value == "WebRTC" {
+        peer = "iPhone · WebRTC"
+        address = "Direct"
+        delay = ""
+      }
     case "session":
       if value == "-" {
         clearSession()

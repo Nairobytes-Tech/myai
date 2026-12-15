@@ -27,7 +27,6 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -42,6 +41,7 @@ type Identity struct {
 	Token     string
 }
 type Event struct {
+	RTC  bool
 	Op   string
 	X, Y float64
 	Text string
@@ -219,13 +219,9 @@ func (h *Host) session(c connection, addr string, remote bool, codec remoteMedia
 		defer stopAudio()
 	}
 	c.SetReadLimit(8192)
-	var writes sync.Mutex
-	send := func(t int, data []byte) error {
-		writes.Lock()
-		defer writes.Unlock()
-		c.SetWriteDeadline(time.Now().Add(3 * time.Second))
-		return c.WriteMessage(t, data)
-	}
+	route := &upgrade{connection: c, remote: remote, stop: make(chan struct{})}
+	defer route.finish()
+	send := route.send
 	fail := func(s string) { send(websocket.TextMessage, []byte(s)) }
 	var x, y float64 = 0.5, 0.5
 	// Keep screen capture off the input and microphone path.
@@ -257,7 +253,7 @@ func (h *Host) session(c connection, addr string, remote bool, codec remoteMedia
 				if codec == nil {
 					next = time.Now().Add(time.Second / time.Duration(fps))
 				}
-				if panel && !remote && time.Now().After(ping) {
+				if panel && !remote && !route.active.Load() && time.Now().After(ping) {
 					ping = time.Now().Add(2 * time.Second)
 					stamp := binary.BigEndian.AppendUint64(nil, uint64(time.Now().UnixNano()))
 					if c.WriteControl(websocket.PingMessage, stamp, time.Now().Add(time.Second)) != nil {
@@ -300,8 +296,7 @@ func (h *Host) session(c connection, addr string, remote bool, codec remoteMedia
 	speaking := false
 	var meter time.Time
 	for {
-		c.SetReadDeadline(time.Now().Add(8 * time.Second))
-		k, data, e := c.ReadMessage()
+		k, data, e := route.read()
 		if e != nil {
 			return
 		}
@@ -342,7 +337,7 @@ func (h *Host) session(c connection, addr string, remote bool, codec remoteMedia
 			return
 		}
 		// The menu bar host is view and voice only, even for older clients.
-		if (panel || remote) && v.Op != "frame" && v.Op != "mic" && v.Op != "mute" {
+		if (panel || remote || route.active.Load()) && v.Op != "frame" && v.Op != "mic" && v.Op != "mute" {
 			continue
 		}
 		if h.demo && v.Op != "frame" {

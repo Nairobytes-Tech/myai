@@ -86,6 +86,64 @@ final class Wire: @unchecked Sendable {
   let socket: URLSessionWebSocketTask
   let remote: Bool
   var compressed = false
+  private var handle: UInt64 = 0
+  private var stopped = false
+  private var switched = false
+  private var answered = false
+  private var receivingDirect = false
+  var usingDirect: Bool { lock.withLock { switched } }
+
+  func negotiate(_ offer: String) {
+    guard offer.utf8.count <= 7000 else { return }
+    DispatchQueue.global(qos: .userInitiated).async { [self] in
+      let id = RelayCreate(remote ? 1 : 0)
+      guard id != 0 else { return }
+      let keep = lock.withLock {
+        guard !stopped, handle == 0 else { return false }
+        handle = id
+        return true
+      }
+      guard keep else {
+        RelayClose(id)
+        return
+      }
+      guard let answer = offer.withCString({ RelayAnswer(id, $0) }) else { return }
+      defer { free(answer) }
+      let op = ["op": "rtc-answer", "text": String(cString: answer)]
+      guard let json = try? JSONSerialization.data(withJSONObject: op), json.count <= 8192 else {
+        return
+      }
+      send(.string(String(decoding: json, as: UTF8.self)))
+      lock.withLock { answered = true }
+    }
+  }
+  func stopDirect() {
+    lock.withLock {
+      stopped = true
+      if handle != 0 {
+        RelayClose(handle)
+        handle = 0
+      }
+    }
+  }
+  private func readDirect() async throws -> URLSessionWebSocketTask.Message {
+    let id = lock.withLock { handle }
+    return try await withCheckedThrowingContinuation { next in
+      DispatchQueue.global(qos: .userInitiated).async {
+        var n: Int32 = 0
+        guard let bytes = RelayReceive(id, &n) else {
+          next.resume(throwing: URLError(.networkConnectionLost))
+          return
+        }
+        let packet = Data(bytesNoCopy: bytes, count: Int(n), deallocator: .free)
+        if packet.first == 1 {
+          next.resume(returning: .string(String(decoding: packet.dropFirst(), as: UTF8.self)))
+        } else {
+          next.resume(returning: .data(Data(packet.dropFirst())))
+        }
+      }
+    }
+  }
   private let lock = NSLock()
   private var tx: SymmetricKey?
   private var rx: SymmetricKey?
@@ -122,10 +180,46 @@ final class Wire: @unchecked Sendable {
   }
   func send(
     _ message: URLSessionWebSocketTask.Message,
+    nextFrame: Bool = false,
     completion: @escaping @Sendable (Error?) -> Void = { _ in }
   ) {
     lock.lock()
     defer { lock.unlock() }
+    guard !stopped else {
+      completion(URLError(.cancelled))
+      return
+    }
+    var message = message
+    if switched {
+      let kind: Int32
+      let data: Data
+      switch message {
+      case .string(let text):
+        kind = 1
+        data = Data(text.utf8)
+      case .data(let bytes):
+        kind = 2
+        data = bytes
+      @unknown default:
+        completion(URLError(.badServerResponse))
+        return
+      }
+      let sent = data.withUnsafeBytes { RelaySend(handle, kind, $0.baseAddress, Int32(data.count)) }
+      if sent == 0 {
+        RelayClose(handle)
+        socket.cancel(with: .goingAway, reason: nil)
+        completion(URLError(.networkConnectionLost))
+      } else {
+        completion(nil)
+      }
+      return
+    }
+    // Only switch after the previous frame arrived. The lock orders microphone
+    // packets on either side of the WebSocket commit.
+    if answered, nextFrame, RelayReady(handle) != 0 {
+      switched = true
+      message = .string(#"{"op":"rtc-switch"}"#)
+    }
     if !remote {
       socket.send(message, completionHandler: completion)
       return
@@ -147,6 +241,15 @@ final class Wire: @unchecked Sendable {
     }
   }
   func receive() async throws -> URLSessionWebSocketTask.Message {
+    let message = try await readPacket()
+    if !receivingDirect, usingDirect, case .string("rtc-active") = message {
+      receivingDirect = true
+      return try await readDirect()
+    }
+    return message
+  }
+  private func readPacket() async throws -> URLSessionWebSocketTask.Message {
+    if receivingDirect { return try await readDirect() }
     let message = try await socket.receive()
     if !remote { return message }
     guard let key = rx, case .data(let body) = message, body.count > 16 else {
@@ -202,7 +305,8 @@ final class Voice {
           }
         } catch { socket.socket.cancel(with: .internalServerError, reason: nil) }
       } else if gate.wait(timeout: .now()) == .success {
-        socket.send(.data(Data(bytes: p[0], count: Int(out.frameLength) * 2))) { _ in gate.signal() }
+        socket.send(.data(Data(bytes: p[0], count: Int(out.frameLength) * 2))) { _ in gate.signal()
+        }
       }
     }
     try engine.start()
@@ -243,6 +347,7 @@ final class Voice {
   private var wire: Wire?
   private var retry: Task<Void, Never>?
   private var failures = 0
+  private var preferDirect = true
   private var network: NWPathMonitor?
   private var wifi: Bool?
   private var host: String? {
@@ -254,6 +359,7 @@ final class Voice {
   }
   func connect(_ p: Peer) {
     close()
+    preferDirect = true
     selected = p
     let monitor = NWPathMonitor()
     network = monitor
@@ -264,6 +370,7 @@ final class Voice {
         guard let self, let monitor, self.network === monitor else { return }
         defer { self.wifi = onWiFi }
         if let old = self.wifi, old != onWiFi {
+          self.preferDirect = true
           self.failures = 0
           self.begin(p, remote: false)
         }
@@ -311,9 +418,11 @@ final class Voice {
         try await channel.open(p.secret)
         guard task === t else { return }
         let decoder = RemoteVideo()
-        if remote {
-          channel.send(.string(#"{"op":"frame","text":"h264-opus-v1"}"#))
-        } else { send(.frame) }
+        let first: [String: Any] = [
+          "op": "frame", "rtc": preferDirect, "text": remote ? "h264-opus-v1" : "",
+        ]
+        let json = try JSONSerialization.data(withJSONObject: first)
+        channel.send(.string(String(decoding: json, as: UTF8.self)))
         while task === t {
           let packet = try await channel.receive()
           guard task === t else { return }
@@ -332,7 +441,9 @@ final class Voice {
             failures = 0
             send(.frame)
           case .string(let message):
-            if message.hasPrefix("Audio") {
+            if preferDirect && message.hasPrefix("rtc-offer:") {
+              channel.negotiate(String(message.dropFirst("rtc-offer:".count)))
+            } else if message.hasPrefix("Audio") {
               mute()
               alert = message
             } else if message.hasPrefix("Busy:") {
@@ -349,6 +460,8 @@ final class Voice {
   }
   private func lost(_ p: Peer, _ channel: Wire) {
     guard wire === channel else { return }
+    let fellBack = channel.usingDirect
+    if fellBack { preferDirect = false }
     let retryLocal = image != nil || channel.remote
     resetTransport()
     if !retryLocal && host != nil {
@@ -362,15 +475,20 @@ final class Voice {
       return
     }
     retry = Task {
-      do { try await Task.sleep(for: .seconds(min(failures * 2, 5))) } catch { return }
+      let delay: Duration = fellBack ? .milliseconds(750) : .seconds(min(failures * 2, 5))
+      do { try await Task.sleep(for: delay) } catch { return }
       guard selected == p else { return }
-      begin(p, remote: false)
+      begin(p, remote: fellBack && channel.remote)
     }
   }
 
   private enum Request: String { case frame, mic, mute }
   private func send(_ op: Request) {
     guard let t = wire else { return }
+    if op == .frame {
+      t.send(.string(#"{"op":"frame"}"#), nextFrame: true)
+      return
+    }
     let obj = ["op": op.rawValue]
     guard let d = try? JSONSerialization.data(withJSONObject: obj) else { return }
     t.send(.string(String(decoding: d, as: UTF8.self))) { _ in }
@@ -387,6 +505,7 @@ final class Voice {
     retry?.cancel()
     retry = nil
     mute()
+    wire?.stopDirect()
     wire = nil
     timeout?.cancel()
     timeout = nil

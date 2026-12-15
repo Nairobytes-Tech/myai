@@ -1,4 +1,4 @@
-# Relay 0.5 · Handoff for Samraaj’s agent
+# Relay 0.6 · Handoff for Samraaj’s agent
 
 **Goal** — Run Relay on Samraaj’s own Mac and iPhone, verify the connection, then make changes on a branch. The Mac streams its primary display. The phone shows a landscape viewer with Close and Mute/Unmute. Skydive can act on voice commands. Touch gestures stay on the phone.
 
@@ -44,6 +44,8 @@ If the download is unavailable, set `BLACKHOLE_PKG` to an absolute path to the o
 
 ## 4. Install on Samraaj’s iPhone
 
+The iOS build uses Go 1.25+ as well as Swift. The Native WebRTC phase runs Host/ios/build.sh to compile a static Pion library for the selected SDK and architecture. Install Go in /opt/homebrew/bin, /usr/local/go/bin or /usr/local/bin, or make go available on Xcode’s PATH. Fetch dependencies with `(cd Host && go mod download && go mod verify)`. No binary archive belongs in Git.
+
 Open `Relay.xcodeproj` in Xcode. Add Samraaj’s Apple Account under Xcode Settings → Apple Accounts. In the Relay target’s Signing & Capabilities panel choose his team, keep automatic signing on and replace the placeholder bundle identifier with a unique identifier he controls. Keep that identifier stable for subsequent updates. No original developer profile or signing key is needed.
 
 Pair the iPhone in Xcode Device Hub. On iOS 27 with Xcode 27, try Pair Nearby Device on the same Wi-Fi. A cable also works. Enable Developer Mode, confirm trust on the phone, select the physical phone as the run destination, and press Command-R. If iOS requests developer trust, verify the identity under Settings → General → VPN & Device Management. Personal-team installs may need periodic re-signing.
@@ -62,7 +64,7 @@ Pair the iPhone in Xcode Device Hub. On iOS 27 with Xcode 27, try Pair Nearby De
 
 ### Connection and privacy boundaries
 
-For direct connections, both devices need a direct route to one private IPv4 address on TCP 49721. Prefer the same trusted Wi-Fi for initial setup. An existing VPN may work if the selected address is reachable. For optional remote access, follow the [personal Worker guide](Cloud/README.md). The phone tries the saved LAN address first and retries it when Wi-Fi connectivity changes. Remote access maintains an outbound standby connection even during direct use. Do not port-forward the host. The Mac prefers en0, then another en interface, then another eligible address. After a network change, toggle Sharing and pair again if the address changed.
+For LAN signaling, both devices need a route to one private IPv4 address on TCP 49721. Prefer the same trusted Wi-Fi for initial setup. An existing VPN may work if the selected address is reachable. For optional remote access, follow the [personal Worker guide](Cloud/README.md). The phone tries the saved LAN address first and retries it when Wi-Fi connectivity changes. Remote access maintains an outbound standby connection even during direct use. Do not port-forward the host. The Mac prefers en0, then another en interface, then another eligible address. After a network change, toggle Sharing and pair again if the address changed.
 
 A QR or R1 invitation contains a **reusable bearer credential** and certificate pin. Never send one in chat or commit it. The host uses the OS credential store. The iPhone uses its device-only Keychain. Forgetting a host removes the phone’s local copy only. To revoke all invitations, stop sharing, then run the standalone helper locally with `-ip YOUR_PRIVATE_IP -reset -pair` after confirming the reset with the owner. Keep its output private, stop it with Control-C, restart menu sharing and re-pair. After resetting, replace the old Worker enrollment too. One authenticated session is allowed at a time across both routes.
 
@@ -72,6 +74,7 @@ The iOS app is view-only for touch input. The Mac menu host drops legacy pointer
 
 | Files | Responsibility |
 | --- | --- |
+| `Host/direct`, `Host/ios`, `Host/upgrade.go` | Shared Pion data channel, iOS C interface and host WebSocket negotiation. |
 | `Media.swift`, `Host/media*`, `Host/software.go` | Remote video, speech codecs and adaptive capture. |
 | `Relay.swift`, `Link.swift` | SwiftUI device list, rotated scroll view, local gestures, QR scan, Keychain, pinned WebSocket and microphone conversion. |
 | `Relay.xcodeproj`, `Info.plist` | iOS target, signing, camera, microphone and network descriptions. The macOS app builds separately. |
@@ -112,6 +115,8 @@ Replace the placeholder with a listed private address. Windows voice requires VB
 The dependency-free Windows build uses JPEG and PCM for both routes. For compressed remote sessions use a 64-bit Windows C compiler, pkg-config, x264 and Opus development libraries on the same toolchain. From Host, set `$env:CGO_ENABLED="1"`, verify `pkg-config --libs x264 opus`, then run `go test -tags softwaremedia ./...` and `go build -tags softwaremedia -trimpath -o ..\RelayHost-Windows.exe .`. Keep the required runtime DLLs available. Review x264 and Opus distribution terms before shipping this optional build. Apple builds use system frameworks and require neither library.
 
 ## Evidence and limits
+
+For 0.6, the simulator received synthetic LAN video over WebRTC. An isolated loopback fixture exercised the encrypted remote path, compressed video, Opus, forced disconnect and WebSocket recovery. TestUpgrade covers successful negotiation, an unanswered offer, a legacy client and releasing the session after loss. To check devices, select a previously paired computer. The Mac menu shows iPhone · WebRTC after the switch. Test on Wi-Fi and cellular, then with peer UDP blocked. A blocked connection should continue displaying video over the original socket. A dropped active channel should briefly reconnect with the microphone muted. Confirm that Close and stopping Sharing each end the session.
 
 For 0.5, synthetic frames and a sine wave passed through the iOS simulator and a loopback encrypted session. The synthetic desktop resumed motion after the idle heartbeat. Both Apple and optional software codecs were tested on macOS. The Windows software build still needs a Windows runtime test. For a device test, connect off LAN, let the screen sit, scroll on the host and check that the phone updates. Check a spoken phrase, mute, reconnect and confirm that the mic stays muted. Repeat on the LAN.
 

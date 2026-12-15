@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		ACD100000000000000000001 /* ThirdParty.txt in Resources */ = {isa = PBXBuildFile; fileRef = ACD100000000000000000002 /* ThirdParty.txt */; };
 		5FA2EF8695366855F40CB30A /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A4BDA28A58EEBE0847897B /* Link.swift */; };
 		72A8FE1995366855F40CB30A /* Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F3CD0598A58EEBE0847897B /* Media.swift */; };
 		9F93105095D102B1211358FE /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8966292989CAE0A7F2FB79E8 /* Foundation.framework */; };
@@ -14,6 +15,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		ACD100000000000000000002 /* ThirdParty.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdParty.txt; sourceTree = "<group>"; };
 		5841FCACEAA054B00C77AC89 /* Relay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Relay.swift; sourceTree = "<group>"; };
 		8966292989CAE0A7F2FB79E8 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		90446EA4A802E013A09A30C5 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -37,6 +39,7 @@
 		305D5E42B3A20817F940BEC6 = {
 			isa = PBXGroup;
 			children = (
+				ACD100000000000000000002 /* ThirdParty.txt */,
 				5A11C5AA7FBC8335E949D92A /* Products */,
 				E00304AF3984BC2F21D53C87 /* Frameworks */,
 				5841FCACEAA054B00C77AC89 /* Relay.swift */,
@@ -72,11 +75,26 @@
 		};
 /* End PBXGroup section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		901024AA6793B9E900000001 /* Native WebRTC */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/Host/go.mod", "$(SRCROOT)/Host/go.sum", "$(SRCROOT)/Host/ios/build.sh", "$(SRCROOT)/Host/ios/main.go", "$(SRCROOT)/Host/direct/peer.go");
+			name = "Native WebRTC";
+			outputPaths = ("$(DERIVED_FILE_DIR)/libRelayRTC.a");
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "bash \"$SRCROOT/Host/ios/build.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXNativeTarget section */
 		51ECC80AF4EDB509B0084F47 /* Relay */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = BAD988BB160FD7B99AE64171 /* Build configuration list for PBXNativeTarget "Relay" */;
 			buildPhases = (
+				901024AA6793B9E900000001 /* Native WebRTC */,
 				B7DE43F801354D26375445D6 /* Sources */,
 				8619BBFED9F7F38A900A552D /* Frameworks */,
 				11CDBBB1A52FDAADBF23F6CF /* Resources */,
@@ -124,6 +142,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ACD100000000000000000001 /* ThirdParty.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -273,6 +292,8 @@
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = local.relay.client;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "Host/ios/RelayRTC.h";
+				OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libRelayRTC.a", "-framework", "Security", "-framework", "CoreFoundation", "-lresolv");
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				VALIDATE_PRODUCT = YES;
@@ -294,6 +315,8 @@
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = local.relay.client;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "Host/ios/RelayRTC.h";
+				OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libRelayRTC.a", "-framework", "Security", "-framework", "CoreFoundation", "-lresolv");
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
