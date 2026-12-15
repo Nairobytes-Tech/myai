@@ -7,6 +7,10 @@ import { PNG } from "pngjs"
 import jsQR from "jsqr"
 import QRCode from "qrcode"
 
+const handoff = !!process.env.HANDOFF
+const forced = process.env.POCKETDIVE_TEST_TURN_ONLY === "1"
+let paths = [],
+  invitations = 0
 const local = !process.env.PRODUCTION
 const useWebkit = !!process.env.WEBKIT
 const silent = !!process.env.SCREEN_ONLY
@@ -28,7 +32,14 @@ let invite = "",
 const events = createInterface({ input: host.stdout })
 events.on("line", (line) => {
   if (/^(ice|transport) [a-z]+$/.test(line)) console.log("native", line)
-  if (line.startsWith("pocket ")) invite = line.slice(7)
+  if (line.startsWith("pocket ")) {
+    invite = line.slice(7)
+    invitations++
+  }
+  if (/^path (turn|direct)$/.test(line)) {
+    paths.push(line.slice(5))
+    console.log("Selected", line)
+  }
   if (line === "session pocket") {
     joined = true
     host.stdin.write("visible\n")
@@ -91,11 +102,13 @@ try {
   page.on("console", (msg) => {
     if (msg.text().startsWith("transport ")) console.log(msg.text().slice(0, 85))
   })
-  await page.addInitScript(() => {
+  await page.addInitScript((force) => {
     const Peer = window.RTCPeerConnection
     window.RTCPeerConnection = class extends Peer {
       constructor(...args) {
         super(...args)
+        window.testPeer = this
+        if (force) this.setConfiguration({ ...this.getConfiguration(), iceTransportPolicy: "relay" })
         this.addEventListener("iceconnectionstatechange", () =>
           console.log("transport ice", this.iceConnectionState),
         )
@@ -108,7 +121,7 @@ try {
         this.addEventListener("datachannel", (e) => console.log("transport datachannel", e.channel.label))
       }
     }
-  })
+  }, forced)
   await page.goto(scan)
   // The synthetic desktops have identical dimensions and different white
   // markers. Check the received pixels so a frozen first display cannot pass.
@@ -156,6 +169,38 @@ try {
     "PASS display selection, zoom, camera frames, flip and hide",
     silent ? "screen only" : "with audio and mute",
   )
+  if (handoff) {
+    if (!silent) {
+      await button("Unmute").click()
+      await until(() => audio, "audio before handoff")
+    }
+    const initial = photos
+    await button("Camera").click()
+    await until(() => photos > initial, "camera before handoff")
+    // Remove the existing transport without sending an intentional session end.
+    await page.context().setOffline(true)
+    await page.evaluate(() => window.testPeer.close())
+    await page.getByText("Reconnecting…", { exact: true }).waitFor()
+    await wait(1300)
+    await page.context().setOffline(false)
+    await seeDisplay(false)
+    await until(() => !audio, "audio stopped during handoff")
+    assert.equal(invitations, 1)
+    assert.equal(await page.evaluate(() => location.hash), "")
+    assert.equal(await button("Camera").getAttribute("aria-pressed"), "false")
+    assert.equal(await button("Unmute").getAttribute("aria-pressed"), "false")
+    await button("Screen 2").click()
+    await seeDisplay(true)
+    if (!silent) {
+      peak = 0
+      await button("Unmute").click()
+      await until(() => audio && peak > 80, "voice after handoff")
+      await button("Mute").click()
+      await until(() => !audio, "mute after handoff")
+    }
+    console.log("PASS recovered without a new QR, camera and mic remained off, screen and speech resumed")
+  }
+  if (forced) assert.deepEqual(paths, handoff ? ["turn", "turn"] : ["turn"])
   await button("Close").click()
   await until(() => ended, "session end")
   await page.goto(scan)

@@ -12,15 +12,18 @@ export class Pocket {
   private parts: ArrayBuffer[] = []
   private length = 0
   private heartbeat?: number
+  private lastPong = 0
   private ctx?: AudioContext
   private mic?: AudioWorkletNode
   private cameraTimer?: number
   private source?: HTMLVideoElement
   private closed = false
   constructor(
-    private welcome: (count: number, voice: boolean) => void,
+    private welcome: (count: number, voice: boolean, resume?: string) => void,
     private warn: (text: string) => void,
     private end: () => void,
+    private lost: () => void,
+    private muted: () => void,
   ) {}
   bind(channel: RTCDataChannel) {
     if (this.closed) return channel.close()
@@ -28,10 +31,14 @@ export class Pocket {
       this.control = channel
       channel.onmessage = ({ data }) => {
         if (this.closed) return
-        if (data === "pong") return
+        if (data === "pong") {
+          this.lastPong = Date.now()
+          return
+        }
         if (data === "screen-error")
           return this.warn("Allow screen sharing in Pocketdive on your Mac, then reconnect.")
-        if (data === "muted" || data === "audio-error") return this.end()
+        if (data === "muted") return this.muted()
+        if (data === "ended" || data === "audio-error") return this.end()
         try {
           const msg = JSON.parse(data)
           if (
@@ -42,8 +49,12 @@ export class Pocket {
             msg.count <= 16
           ) {
             this.live = true
-            this.heartbeat = window.setInterval(() => this.send("ping"), 4000)
-            this.welcome(msg.count, msg.voice === true)
+            this.lastPong = Date.now()
+            this.heartbeat = window.setInterval(() => {
+              if (Date.now() - this.lastPong > 15000) this.lost()
+              else this.send("ping")
+            }, 4000)
+            this.welcome(msg.count, msg.voice === true, msg.resume)
           }
         } catch {
           this.end()
@@ -55,7 +66,7 @@ export class Pocket {
       channel.onmessage = ({ data }) => this.image(data)
     } else return channel.close()
     channel.onclose = channel.onerror = () => {
-      if (!this.closed) this.end()
+      if (!this.closed) this.lost()
     }
     channel.onopen = () => this.hello()
     this.hello()
@@ -184,12 +195,12 @@ export class Pocket {
       if (this.images?.readyState === "open") this.images.send(new Uint8Array([2, 0]))
     }
   }
-  close() {
+  close(notify = true) {
     this.closed = true
     clearInterval(this.heartbeat)
     this.stopMic()
     this.stopCamera()
-    this.send("bye")
+    if (notify) this.send("bye")
     URL.revokeObjectURL(this.url)
     this.images?.close()
     this.control?.close()

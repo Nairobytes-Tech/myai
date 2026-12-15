@@ -41,6 +41,7 @@ async function compare(a: Description, b: Description) {
   return String(new DataView(hash).getUint32(0) % 1000000).padStart(6, "0")
 }
 export class Invite {
+  constructor(private recovering = false) {}
   private id = ""
   private key!: CryptoKey
   private owner = token()
@@ -74,7 +75,26 @@ export class Invite {
         signal: closing ? undefined : AbortSignal.any([this.abort.signal, AbortSignal.timeout(10000)]),
         keepalive: closing,
       })
-    let response = await perform()
+    // The phone may detect a network switch before the Mac does. Wait
+    // for its one-use room, reusing the same nonce and encrypted message.
+    const attempt = async () => {
+      for (;;) {
+        if (this.abort.signal.aborted) throw Error("Connection canceled.")
+        try {
+          const r = await perform()
+          if (
+            !this.recovering ||
+            (r.status < 500 && !(action === "send" && slot === "hello" && r.status === 410))
+          )
+            return r
+        } catch (e) {
+          if (!this.recovering || this.abort.signal.aborted) throw e
+        }
+        this.check()
+        await delay(1100)
+      }
+    }
+    let response = await attempt()
     if (!closing && (response.status === 410 || response.status >= 500)) {
       await delay(850)
       this.check()

@@ -102,6 +102,10 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
                 what you see. Tap Camera again to close it.
               </li>
             </ol>
+            <p className="tip">
+              Switching to cellular? Keep this tab open and your Mac awake and unlocked. Pocketdive can
+              reconnect for two minutes. Tap Unmute to talk again.
+            </p>
             <button className="listlink" onClick={() => show("privacy")}>
               <ShieldCheck />
               Your connection
@@ -398,14 +402,20 @@ export default function App() {
                 <div className="badge">
                   <Smartphone />
                 </div>
-                <h2>Connecting…</h2>
-                <p>Keep both devices on this page.</p>
+                <h2>{s.phase === "reconnecting" ? "Reconnecting…" : "Connecting…"}</h2>
+                <p>
+                  {s.phase === "reconnecting"
+                    ? "Keep Safari open. Your microphone and camera are off while we reconnect to your Mac."
+                    : native
+                      ? "Keep the Pocketdive menu open on your Mac."
+                      : "Keep both devices on this page."}
+                </p>
                 <div className="pending">
                   <LoaderCircle className="spin" />
-                  Creating a private connection
+                  {s.phase === "reconnecting" ? "Waiting for a connection" : "Creating a private connection"}
                 </div>
                 <button className="minor" onClick={() => link.end("Pairing canceled.")}>
-                  Cancel
+                  {s.phase === "reconnecting" ? "Close" : "Cancel"}
                 </button>
               </div>
             )}

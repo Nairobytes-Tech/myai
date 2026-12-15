@@ -2,7 +2,7 @@ import { Pocket } from "./pocket"
 import { Invite } from "./pair"
 import { VoiceBridge, type VoiceStatus } from "./voice"
 
-type Phase = "starting" | "waiting" | "connecting" | "check" | "live" | "ended"
+type Phase = "starting" | "waiting" | "reconnecting" | "connecting" | "check" | "live" | "ended"
 export type Screen = { mid: string; label: string; track?: MediaStreamTrack }
 export type State = {
   phase: Phase
@@ -67,25 +67,57 @@ export class Session {
     readonly phone: boolean,
     native = false,
   ) {
-    if (native && phone) {
-      this.pocket = new Pocket(
-        (count, voice) => {
-          if (this.closed) return
-          clearTimeout(this.wait)
-          this.invite.dispose()
-          this.patch({
-            route: voice ? "Voice ready" : "",
-            screen: Array.from({ length: count }, (_, i) => ({ mid: String(i), label: "Screen " + (i + 1) })),
-          })
-          this.live()
-        },
-        this.warn,
-        () => this.end("Disconnected. Open Pocketdive on your Mac to scan a new code."),
-      )
-    }
+    if (native && phone) this.pocket = this.receiver()
     this.state = init(phone)
     document.addEventListener("visibilitychange", this.keepAwake)
     window.addEventListener("pagehide", this.exit)
+  }
+  // The live connection supplies the next secret. Never write it to a URL,
+  // local storage or history. Closing this page ends the grant.
+  private resumeKey = ""
+  private receiver() {
+    return new Pocket(
+      (count, voice, resume) => {
+        if (this.closed) return
+        clearTimeout(this.wait)
+        this.invite.dispose()
+        this.resumeKey = resume && /^[a-zA-Z0-9_-]{43}$/.test(resume) ? resume : ""
+        this.patch({
+          route: voice ? "Voice ready" : "",
+          screen: Array.from({ length: count }, (_, i) => ({ mid: String(i), label: "Screen " + (i + 1) })),
+        })
+        this.live()
+      },
+      this.warn,
+      () => this.end("Your Mac ended the session."),
+      this.interrupted,
+      () => {
+        this.pocket?.stopMic()
+        stopped(this.state.microphone)
+        this.patch({ microphone: undefined, alert: "Your microphone paused. Tap Unmute to resume." })
+      },
+    )
+  }
+  private interrupted = () => {
+    if (this.closed || this.state.phase === "reconnecting") return
+    if (!this.pocket || !this.resumeKey || this.state.phase !== "live") {
+      this.end("Connection lost. Scan a new code.")
+      return
+    }
+    const key = this.resumeKey
+    this.resumeKey = ""
+    ++this.mediaVersion
+    clearInterval(this.statsTimer)
+    clearTimeout(this.grace)
+    this.pc.onconnectionstatechange = null
+    this.pocket.close(false)
+    stopped(this.state.microphone)
+    stopped(this.state.camera)
+    this.pc.close()
+    this.patch({ ...init(true), microphone: undefined, camera: undefined, phase: "reconnecting" })
+    this.pocket = this.receiver()
+    this.invite = new Invite(true)
+    void this.start(key)
   }
   subscribe = (cb: () => void) => {
     this.listeners.add(cb)
@@ -124,6 +156,8 @@ export class Session {
   private exit = () => this.end()
   end = (message = "Session ended. Both devices have disconnected.") => {
     if (this.closed) return
+    ++this.mediaVersion
+    this.resumeKey = ""
     this.pocket?.close()
     this.send({ type: "bye" })
     this.bridge?.close()
@@ -143,19 +177,28 @@ export class Session {
     this.decode.pause()
     this.decode.srcObject = null
     this.channel?.close()
-    this.pc?.close()
-    this.patch({ ...init(this.phone), phase: "ended", message })
+    if (this.pc) {
+      const pc = this.pc
+      pc.onconnectionstatechange = null
+      // Give the ordered channel a moment to deliver an intentional Close.
+      if (this.pocket) window.setTimeout(() => pc.close(), 200)
+      else pc.close()
+    }
+    this.patch({ ...init(this.phone), microphone: undefined, camera: undefined, phase: "ended", message })
     this.closed = true
   }
   private connecting = () => {
     if (this.closed) return
-    this.patch({ phase: "connecting", qr: "", url: "" })
+    const recovering = this.state.phase === "reconnecting"
+    if (!recovering) this.patch({ phase: "connecting", qr: "", url: "" })
     this.wait = window.setTimeout(
       () =>
         this.end(
-          "Couldn’t reach the other device. Try the same Wi-Fi network without a VPN, then scan a fresh code.",
+          recovering
+            ? "Your Mac didn’t reconnect in time. Scan a new code to start again."
+            : "Couldn’t reach the other device. Check your connection and scan a fresh code.",
         ),
-      30000,
+      recovering ? 120000 : 35000,
     )
   }
   async start(secret?: string) {
@@ -169,7 +212,16 @@ export class Session {
         bundlePolicy: "max-bundle",
       }))
       pc.onconnectionstatechange = () => {
+        if (this.closed || pc !== this.pc) return
         clearTimeout(this.grace)
+        if (
+          this.pocket &&
+          this.state.phase === "live" &&
+          ["disconnected", "failed", "closed"].includes(pc.connectionState)
+        ) {
+          this.interrupted()
+          return
+        }
         if (pc.connectionState === "failed" || pc.connectionState === "closed")
           this.end("Connection lost. Reconnect with a fresh code.")
         if (pc.connectionState === "disconnected")
