@@ -12,7 +12,7 @@ cd pocketdive
 git switch -c feature/my-change
 ```
 
-Push with `git push -u origin HEAD` and open a pull request against main. The original source snapshot is tagged v0.3.0. If you started from the offline bundle, run `git remote -v`. Use `git remote set-url origin "$REPOSITORY_URL"` to replace the bundle path or `git remote add origin "$REPOSITORY_URL"` to add a missing remote. Fetch origin and integrate origin/main on your feature branch.
+Push with `git push -u origin HEAD` and open a pull request against main. Check your commit email before pushing. If you have a source ZIP, extract it and continue with step 2. A ZIP omits repository history. Use a Git clone to contribute changes or check the committed snapshot.
 
 The app IDs, Keychain services, signing identifiers and defaults now use Pocketdive. Previous native clients may need new device pairing, login preferences and privacy approvals. Keep the old Keychain entries private. No automatic credential migration runs.
 

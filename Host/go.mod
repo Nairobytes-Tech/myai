@@ -9,7 +9,7 @@ require (
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/zalando/go-keyring v0.2.6
-	golang.org/x/image v0.30.0
+	golang.org/x/image v0.45.0
 	golang.org/x/sys v0.50.0
 )
 

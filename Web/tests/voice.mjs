@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { randomBytes, createHmac } from "node:crypto"
 import { once } from "node:events"
 import { setTimeout as wait } from "node:timers/promises"

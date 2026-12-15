@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
 set -eu
 cd "$(dirname "$0")"
 id=$(xcrun simctl list devices available | grep -m1 'iPhone .*Booted' || xcrun simctl list devices available | grep -m1 'iPhone ')

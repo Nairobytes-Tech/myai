@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { Pocket, type ListeningState } from "./pocket"
 import { Invite, isSecret, newSecret, Recovery } from "./pair"
 import { Reconnect } from "./reconnect"

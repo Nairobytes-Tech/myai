@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
 // The mic button is a toggle. Never press an idle button, even on a retry.

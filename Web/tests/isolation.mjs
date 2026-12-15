@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Two fresh demo hosts and isolated phone browsers. Never use real displays
 // or pass invitations, verification digits or exception URLs to test logs.
 import { spawn } from "node:child_process"

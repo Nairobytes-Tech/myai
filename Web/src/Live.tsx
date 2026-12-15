@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { useRef, useState, useEffect } from "react"
 import {
   AlertCircle,

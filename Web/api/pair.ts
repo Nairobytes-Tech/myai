@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { getCache, ipAddress } from "@vercel/functions"
 import { createHash } from "node:crypto"
 

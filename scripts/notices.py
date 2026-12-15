@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Regenerate production notices from the locked dependencies. Run npm ci in Web first."""
 from collections import defaultdict
 import json
@@ -45,6 +46,8 @@ for module in modules:
 write(root / "ThirdParty.txt", libs)
 
 web = root / "Web"
+# Web deploys on its own. Include the same GPL text in both builds.
+(web / "public/license.txt").write_bytes((root / "LICENSE").read_bytes())
 packages = json.loads((web / "package-lock.json").read_text())["packages"]
 libs = {}
 for path, item in packages.items():

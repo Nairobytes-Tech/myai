@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { isSecret, Recovery } from "./pair"
 
 // While the transport is down the phone requests a new one-use room. The

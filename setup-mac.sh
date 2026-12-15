@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
 # Build only. Never install a driver, change permissions or start sharing here.
 set -euo pipefail
 cd "$(dirname "$0")"

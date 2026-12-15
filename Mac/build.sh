@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 cd "$(dirname "$0")"
 driver="$1"
@@ -18,7 +19,7 @@ pkgutil --expand "$driver" "$tmp/vendor"
 cp "$tmp/vendor/Resources/LICENSE" "$c/Resources/MicrophoneLicense.txt"
 cp ../Web/public/sky.webp "$c/Resources/"
 cp ../ThirdParty.txt "$c/Resources/"
-if [[ -f ../LICENSE ]]; then cp ../LICENSE "$c/Resources/PocketdiveLicense.txt"; fi
+cp ../LICENSE "$c/Resources/PocketdiveLicense.txt"
 cp Icon.swift.txt "$tmp/icon.swift"
 swift "$tmp/icon.swift" "$tmp/Pocketdive.iconset"
 iconutil -c icns "$tmp/Pocketdive.iconset" -o "$c/Resources/Pocketdive.icns"
@@ -38,6 +39,7 @@ ditto -x -k "$out/Pocketdive-Mac.zip" "$tmp/check"
 restored="$tmp/check/Pocketdive.app"
 codesign --verify --deep --strict "$restored"
 [[ -z "$(find "$restored" -name '*.pkg' -print -quit)" ]]
+cmp ../LICENSE "$restored/Contents/Resources/PocketdiveLicense.txt"
 cmp ../ThirdParty.txt "$restored/Contents/Resources/ThirdParty.txt"
 cmp "$tmp/vendor/Resources/LICENSE" "$restored/Contents/Resources/MicrophoneLicense.txt"
 echo "Verified the Pocketdive app archive and microphone terms without redistributing the installer"

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C527C88296704EE490DB0203 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 242C86A3E68B40AD92D8E153 /* LICENSE */; };
 		C527C88296704EE490DB0202 /* Web/public/sky.webp in Resources */ = {isa = PBXBuildFile; fileRef = 242C86A3E68B40AD92D8E152 /* Web/public/sky.webp */; };
 		C527C88296704EE490DB0201 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 242C86A3E68B40AD92D8E151 /* Assets.xcassets */; };
 		5FA2EF8695366855F40CB30A /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A4BDA28A58EEBE0847897B /* Link.swift */; };
@@ -15,6 +16,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		242C86A3E68B40AD92D8E153 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		242C86A3E68B40AD92D8E152 /* Web/public/sky.webp */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Web/public/sky.webp"; sourceTree = "<group>"; };
 		242C86A3E68B40AD92D8E151 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
 		5841FCACEAA054B00C77AC89 /* Pocketdive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Pocketdive.swift; sourceTree = "<group>"; };
@@ -45,6 +47,7 @@
 				D3A4BDA28A58EEBE0847897B /* Link.swift */,
 				90446EA4A802E013A09A30C5 /* Info.plist */,
 				242C86A3E68B40AD92D8E152 /* Web/public/sky.webp */,
+				242C86A3E68B40AD92D8E153 /* LICENSE */,
 				242C86A3E68B40AD92D8E151 /* Assets.xcassets */,
 			);
 			sourceTree = "<group>";
@@ -128,6 +131,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C527C88296704EE490DB0202 /* Web/public/sky.webp in Resources */,
+				C527C88296704EE490DB0203 /* LICENSE in Resources */,
 				C527C88296704EE490DB0201 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

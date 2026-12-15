@@ -1,0 +1,32 @@
+name: Bug report
+description: Report a problem using a synthetic example.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For unexpected access, leaked credentials or other security concerns, follow the [private reporting instructions](https://github.com/akhchandan/Pocketdive/blob/main/SECURITY.md).
+        Leave out QR codes, links to sessions, verification digits, device names, IP addresses, raw logs and recordings of real screens, cameras or voices.
+  - type: dropdown
+    id: path
+    attributes:
+      label: Where did it happen?
+      options:
+        - Mac menu and phone browser
+        - Desktop website and phone browser
+        - Optional native iPhone app
+        - Build or local development
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Pocketdive version or commit, OS and browser versions
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How can we reproduce this with sample data?
+      description: Include what you expected and what happened. Say whether you used a simulation or a physical device.
+    validations:
+      required: true

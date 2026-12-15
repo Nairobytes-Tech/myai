@@ -4,6 +4,8 @@
 
 ![Pocketdive sky and parachute](Web/public/sky.webp)
 
+[Build for development](CONTRIBUTING.md) · [Privacy and permissions](PRIVACY.md) · [Security](SECURITY.md) · [License](LICENSE)
+
 ## Set up once
 
 You need an Apple silicon Mac with macOS 14 or later. [Build the menu app](HANDOFF.md#2-build-without-sharing-the-mac) with the macOS Command Line Tools and Go 1.26.12 or newer. Run the following from the project root.
@@ -46,8 +48,16 @@ Use **Close** on the phone or **End session** on the Mac when finished. The phon
 
 [Connection paths and limits](ARCHITECTURE.md) · [Developer handoff](HANDOFF.md) · [Web development and deployment](Web/README.md)
 
+## License
+
+Pocketdive is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). It comes without warranty. If you distribute a build, include the license, retain notices and provide the corresponding source under the GPL.
+
+The [host notices](ThirdParty.txt) and [web notices](Web/public/third-party.txt) cover third-party dependencies under their respective licenses. The optional [BlackHole driver](https://github.com/ExistentialAudio/BlackHole#license) is a separate download from its publisher. The app asks before installing it.
+
 ## Contribute
 
-[Contribution guide](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [Release checklist](RELEASING.md) · [Host notices](ThirdParty.txt) · [Web notices](Web/public/third-party.txt)
+Start with the [local browser setup](CONTRIBUTING.md#try-the-browser-on-its-own). You can test the browser and synthetic Mac helper without sharing a real screen or enrolling a Mac in Cloudflare TURN. See the [release checklist](RELEASING.md) for distribution steps.
+
+Please [report security issues privately](SECURITY.md). Never put a pairing link, QR code, verification digits or live screen capture in an issue.
 
 Pocketdive is an independent beta. Skydive requires a supported Mac and ChatGPT account. No affiliation with OpenAI.

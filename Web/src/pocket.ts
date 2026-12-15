@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // One scan from the menu app. JPEG frames and PCM stay inside WebRTC.
 // A frame is requested after the previous one decodes, bounding latency on
 // slower networks. Camera images and audio never go to the pairing service.

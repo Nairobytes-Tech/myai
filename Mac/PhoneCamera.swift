@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 
 /// A non-activating preview so Skydive can see the phone while other apps have focus.

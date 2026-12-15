@@ -4,3 +4,15 @@ test-results/
 .env*
 *.log
 .cloudflare/
+.npmrc
+.netrc
+.dev.vars*
+.wrangler/
+playwright-report/
+*.key
+*.pem
+*.p12
+*.p8
+*.har
+*.mov
+*.mp4
