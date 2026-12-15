@@ -18,7 +18,7 @@
 		242C86A3E68B40AD92D8E152 /* Web/public/sky.webp */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Web/public/sky.webp"; sourceTree = "<group>"; };
 		242C86A3E68B40AD92D8E151 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
 		5841FCACEAA054B00C77AC89 /* Pocketdive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Pocketdive.swift; sourceTree = "<group>"; };
-		8966292989CAE0A7F2FB79E8 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		8966292989CAE0A7F2FB79E8 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		90446EA4A802E013A09A30C5 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		D3A4BDA28A58EEBE0847897B /* Link.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Link.swift; sourceTree = "<group>"; };
 		DCDF047F64873A12316DF602 /* Pocketdive.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Pocketdive.app; sourceTree = BUILT_PRODUCTS_DIR; };
