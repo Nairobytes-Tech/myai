@@ -28,4 +28,4 @@ codesign --force --sign "$signer" --timestamp=none --identifier local.relay.mac.
 codesign --force --sign "$signer" --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 ditto "$app" "$out/Relay.app"
-productbuild --component "$app" /Applications --identifier local.relay.mac.installer --version 0.4.0 "$out/Relay-Installer.pkg"
+productbuild --component "$app" /Applications --identifier local.relay.mac.installer --version 0.5.0 "$out/Relay-Installer.pkg"

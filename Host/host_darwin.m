@@ -8,7 +8,7 @@
 
 static SCContentFilter *filter;
 static SCStreamConfiguration *cfg;
-void *grab(int *size) {
+CGImageRef desktopImage(void) {
  @autoreleasepool {
   if (!CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess()) return NULL;
   if (!filter) {
@@ -31,6 +31,13 @@ void *grab(int *size) {
   }];
   dispatch_semaphore_wait(done,DISPATCH_TIME_FOREVER);dispatch_release(done);
   if(!img){[filter release];filter=nil;[cfg release];cfg=nil;return NULL;}
+  return img;
+ }
+}
+void *grab(int *size) {
+ @autoreleasepool {
+  CGImageRef img=desktopImage();
+  if(!img)return NULL;
   NSMutableData *data=[NSMutableData data];
   CGImageDestinationRef dst=CGImageDestinationCreateWithData((CFMutableDataRef)data,CFSTR("public.jpeg"),1,NULL);
   CGImageDestinationAddImage(dst,img,(CFDictionaryRef)@{(id)kCGImageDestinationLossyCompressionQuality:@0.64});

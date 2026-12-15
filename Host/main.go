@@ -184,7 +184,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	addr, _, _ := net.SplitHostPort(r.RemoteAddr)
-	h.session(c, addr, false)
+	h.session(c, addr, false, nil)
 }
 
 type connection interface {
@@ -198,7 +198,7 @@ type connection interface {
 	WriteControl(int, []byte, time.Time) error
 }
 
-func (h *Host) session(c connection, addr string, remote bool) {
+func (h *Host) session(c connection, addr string, remote bool, codec remoteMedia) {
 	defer c.Close()
 	if panel {
 		emit("session", addr)
@@ -236,6 +236,7 @@ func (h *Host) session(c connection, addr string, remote bool) {
 	go func() {
 		defer close(joined)
 		var next, ping time.Time
+		var pacing cadence
 		for {
 			select {
 			case <-done:
@@ -253,7 +254,9 @@ func (h *Host) session(c connection, addr string, remote bool) {
 				if remote {
 					fps = 8
 				}
-				next = time.Now().Add(time.Second / time.Duration(fps))
+				if codec == nil {
+					next = time.Now().Add(time.Second / time.Duration(fps))
+				}
 				if panel && !remote && time.Now().After(ping) {
 					ping = time.Now().Add(2 * time.Second)
 					stamp := binary.BigEndian.AppendUint64(nil, uint64(time.Now().UnixNano()))
@@ -263,12 +266,25 @@ func (h *Host) session(c connection, addr string, remote bool) {
 					}
 				}
 				var b []byte
-				if h.demo {
+				if codec != nil {
+					b = pacing.frame(done, func() ([]byte, bool) {
+						var demo []byte
+						if h.demo {
+							demo = fake(pos[0], pos[1])
+						}
+						return codec.encode(demo)
+					})
+				} else if h.demo {
 					b = fake(pos[0], pos[1])
 				} else {
 					b = capture()
 				}
 				if len(b) == 0 {
+					select {
+					case <-done:
+						return
+					default:
+					}
 					emit("error", "screen")
 					fail("Screen unavailable. Check screen recording access and restart the host.")
 					c.Close()
@@ -292,6 +308,9 @@ func (h *Host) session(c connection, addr string, remote bool) {
 		if k == websocket.BinaryMessage {
 			if !speaking {
 				continue
+			}
+			if codec != nil {
+				data = codec.decode(data)
 			}
 			if len(data) < 2 || len(data)%2 != 0 {
 				return
@@ -336,6 +355,9 @@ func (h *Host) session(c connection, addr string, remote bool) {
 			default:
 			}
 		case "mic":
+			if codec != nil {
+				codec.reset()
+			}
 			speaking = true
 			emit("voice", 1)
 		case "mute":

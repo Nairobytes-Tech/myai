@@ -1,4 +1,4 @@
-# Relay 0.4 · Handoff for Samraaj’s agent
+# Relay 0.5 · Handoff for Samraaj’s agent
 
 **Goal** — Run Relay on Samraaj’s own Mac and iPhone, verify the connection, then make changes on a branch. The Mac streams its primary display. The phone shows a landscape viewer with Close and Mute/Unmute. Skydive can act on voice commands. Touch gestures stay on the phone.
 
@@ -72,6 +72,7 @@ The iOS app is view-only for touch input. The Mac menu host drops legacy pointer
 
 | Files | Responsibility |
 | --- | --- |
+| `Media.swift`, `Host/media*`, `Host/software.go` | Remote video, speech codecs and adaptive capture. |
 | `Relay.swift`, `Link.swift` | SwiftUI device list, rotated scroll view, local gestures, QR scan, Keychain, pinned WebSocket and microphone conversion. |
 | `Relay.xcodeproj`, `Info.plist` | iOS target, signing, camera, microphone and network descriptions. The macOS app builds separately. |
 | `Mac/RelayMac.swift`, `Mac/Panel.swift` | SwiftUI menu bar, helper lifetime, QR rendering, status events, login and permissions. |
@@ -108,6 +109,10 @@ Set-Location ..
 
 Replace the placeholder with a listed private address. Windows voice requires VB-CABLE separately with CABLE Output selected as the recording input. This host does not implement the Mac Skydive integration. The Windows target has been cross-compiled only.
 
+The dependency-free Windows build uses JPEG and PCM for both routes. For compressed remote sessions use a 64-bit Windows C compiler, pkg-config, x264 and Opus development libraries on the same toolchain. From Host, set `$env:CGO_ENABLED="1"`, verify `pkg-config --libs x264 opus`, then run `go test -tags softwaremedia ./...` and `go build -tags softwaremedia -trimpath -o ..\RelayHost-Windows.exe .`. Keep the required runtime DLLs available. Review x264 and Opus distribution terms before shipping this optional build. Apple builds use system frameworks and require neither library.
+
 ## Evidence and limits
+
+For 0.5, synthetic frames and a sine wave passed through the iOS simulator and a loopback encrypted session. The synthetic desktop resumed motion after the idle heartbeat. Both Apple and optional software codecs were tested on macOS. The Windows software build still needs a Windows runtime test. For a device test, connect off LAN, let the screen sit, scroll on the host and check that the phone updates. Check a spoken phrase, mute, reconnect and confirm that the mic stays muted. Repeat on the LAN.
 
 The original devices ran the v0.3 iPhone and Mac apps. A silent authenticated test session triggered Skydive Listening and mute and restored the previous input. The Mac helper self-test uses synthetic data. Recheck real speech, hardware shortcuts, login launch, permissions, and a fresh driver installation on Samraaj’s machine. Do not infer those results from the local build.

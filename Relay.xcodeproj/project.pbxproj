@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		5FA2EF8695366855F40CB30A /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A4BDA28A58EEBE0847897B /* Link.swift */; };
+		72A8FE1995366855F40CB30A /* Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F3CD0598A58EEBE0847897B /* Media.swift */; };
 		9F93105095D102B1211358FE /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8966292989CAE0A7F2FB79E8 /* Foundation.framework */; };
 		CAE9BB6256887CF588BAD3D3 /* Relay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5841FCACEAA054B00C77AC89 /* Relay.swift */; };
 /* End PBXBuildFile section */
@@ -17,6 +18,7 @@
 		8966292989CAE0A7F2FB79E8 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		90446EA4A802E013A09A30C5 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		D3A4BDA28A58EEBE0847897B /* Link.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Link.swift; sourceTree = "<group>"; };
+		7F3CD0598A58EEBE0847897B /* Media.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Media.swift; sourceTree = "<group>"; };
 		DCDF047F64873A12316DF602 /* Relay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Relay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -39,6 +41,7 @@
 				E00304AF3984BC2F21D53C87 /* Frameworks */,
 				5841FCACEAA054B00C77AC89 /* Relay.swift */,
 				D3A4BDA28A58EEBE0847897B /* Link.swift */,
+				7F3CD0598A58EEBE0847897B /* Media.swift */,
 				90446EA4A802E013A09A30C5 /* Info.plist */,
 			);
 			sourceTree = "<group>";
@@ -133,6 +136,7 @@
 			files = (
 				CAE9BB6256887CF588BAD3D3 /* Relay.swift in Sources */,
 				5FA2EF8695366855F40CB30A /* Link.swift in Sources */,
+				72A8FE1995366855F40CB30A /* Media.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

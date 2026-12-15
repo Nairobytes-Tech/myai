@@ -186,5 +186,12 @@ func (h *Host) join(c *websocket.Conn) {
 	}
 	defer h.busy.Store(false)
 	sc.first = p
-	h.session(sc, "Cloudflare", true)
+	var codec remoteMedia
+	if v.Text == "h264-opus-v1" {
+		codec = newMedia()
+		if codec != nil {
+			defer codec.close()
+		}
+	}
+	h.session(sc, "Cloudflare", true, codec)
 }

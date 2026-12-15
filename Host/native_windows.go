@@ -16,7 +16,7 @@ import (
 var user = windows.NewLazySystemDLL("user32.dll")
 
 func init() { user.NewProc("SetProcessDPIAware").Call() }
-func capture() []byte {
+func windowsFrame() *image.RGBA {
 	r := screenshot.GetDisplayBounds(0)
 	if r.Empty() {
 		return nil
@@ -29,6 +29,13 @@ func capture() []byte {
 		dst := image.NewRGBA(image.Rect(0, 0, 1280, 1280*r.Dy()/r.Dx()))
 		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
 		src = dst
+	}
+	return src
+}
+func capture() []byte {
+	src := windowsFrame()
+	if src == nil {
+		return nil
 	}
 	var b bytes.Buffer
 	jpeg.Encode(&b, src, &jpeg.Options{Quality: 64})

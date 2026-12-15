@@ -85,6 +85,7 @@ final class Pin: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 final class Wire: @unchecked Sendable {
   let socket: URLSessionWebSocketTask
   let remote: Bool
+  var compressed = false
   private let lock = NSLock()
   private var tx: SymmetricKey?
   private var rx: SymmetricKey?
@@ -177,6 +178,7 @@ final class Voice {
         commonFormat: .pcmFormatInt16, sampleRate: 24000, channels: 1, interleaved: false),
       let converter = AVAudioConverter(from: f, to: dest)
     else { throw CocoaError(.featureUnsupported) }
+    let opus = socket.compressed ? try SpeechEncoder(dest) : nil
     let gate = limit
     source.installTap(onBus: 0, bufferSize: 960, format: f) { buf, _ in
       guard let out = AVAudioPCMBuffer(pcmFormat: dest, frameCapacity: 4096) else { return }
@@ -190,10 +192,18 @@ final class Voice {
         state.pointee = .haveData
         return buf
       }
-      guard status != .error, out.frameLength > 0, let p = out.int16ChannelData,
-        gate.wait(timeout: .now()) == .success
+      guard status != .error, out.frameLength > 0, let p = out.int16ChannelData
       else { return }
-      socket.send(.data(Data(bytes: p[0], count: Int(out.frameLength) * 2))) { _ in gate.signal() }
+      if let opus {
+        do {
+          try opus.append(p[0], Int(out.frameLength)) { data in
+            guard gate.wait(timeout: .now()) == .success else { return }
+            socket.send(.data(data)) { _ in gate.signal() }
+          }
+        } catch { socket.socket.cancel(with: .internalServerError, reason: nil) }
+      } else if gate.wait(timeout: .now()) == .success {
+        socket.send(.data(Data(bytes: p[0], count: Int(out.frameLength) * 2))) { _ in gate.signal() }
+      }
     }
     try engine.start()
   }
@@ -300,14 +310,24 @@ final class Voice {
       do {
         try await channel.open(p.secret)
         guard task === t else { return }
-        send(.frame)
+        let decoder = RemoteVideo()
+        if remote {
+          channel.send(.string(#"{"op":"frame","text":"h264-opus-v1"}"#))
+        } else { send(.frame) }
         while task === t {
           let packet = try await channel.receive()
           guard task === t else { return }
           switch packet {
           case .data(let data):
-            guard let img = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
-            image = img
+            if remote && data.starts(with: "RAV1".utf8) {
+              image = try decoder.decode(data)
+              channel.compressed = true
+            } else if channel.compressed {
+              guard data == Data("idle".utf8) else { throw URLError(.badServerResponse) }
+            } else {
+              guard let img = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+              image = img
+            }
             last = Date()
             failures = 0
             send(.frame)
