@@ -1,4 +1,4 @@
-# Pocketdive 0.5.1 · Developer handoff
+# Pocketdive 0.5.2 · Developer handoff
 
 Start with the [Mac menu](README.md). The phone browser handles viewing, the camera and the microphone on iPhone. The menu app owns the WebRTC session, display list, floating camera and voice routing. The native iPhone viewer is optional. [Connection paths](ARCHITECTURE.md) explains the differences.
 
@@ -26,7 +26,7 @@ go version
 bash setup-mac.sh
 ```
 
-The script verifies Go modules, tests and vets the host and builds **Pocketdive.app** and **Pocketdive-Mac.zip** in `dist/release.*/`. It verifies the extracted app signature and checks that the original microphone terms are present and no installer is packaged. Look for **PASS**. The self-test checks the simulated QR permission gate, menu sizing, icon, license, native pairing and the browser voice bridge on loopback ports 49721 and 49877. It leaves the Mac’s software, permissions, audio routing and login settings alone. A driver detection result of false is expected on a fresh Mac.
+Both executables target Apple silicon and macOS 14. The build checks the architecture and deployment target in each Mach-O file to catch linker defaults from newer SDKs. The script verifies Go modules, tests and vets the host and builds **Pocketdive.app** and **Pocketdive-Mac.zip** in `dist/release.*/`. It verifies the extracted app signature and checks that the original microphone terms are present and no installer is packaged. Look for **PASS**. The self-test checks the simulated QR permission gate, menu sizing, icon, license, native pairing and the browser voice bridge on loopback ports 49721 and 49877. It leaves the Mac’s software, permissions, audio routing and login settings alone. A driver detection result of false is expected on a fresh Mac.
 
 The build fetches [BlackHole 2ch 0.7.1](https://existential.audio/downloads/BlackHole2ch-0.7.1.pkg) over HTTPS and verifies the pinned SHA-256 and upstream Apple installer signature. For offline builds set `BLACKHOLE_PKG` to the absolute path of that original package. If upstream changes, verify its signature and review the terms before updating the package and license pins. Keep the binary out of Git. The user’s Mac independently downloads the pinned original only if voice setup is requested. Check the [release checklist](RELEASING.md) before distributing anything.
 

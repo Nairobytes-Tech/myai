@@ -52,9 +52,15 @@ The menu harness launches a synthetic Go helper, decodes a QR in memory and chec
 
 The desktop website harness decodes its QR in memory. It checks pre-approval isolation, displays, camera, local gestures, audio analysis, mute and cleanup. HELPER swaps only the OS launch for an auto-approved synthetic Go process with audio output disabled. TAB captures a dedicated sample tab using Chrome. Run one voice test at a time. The optional POCKET_URL points to the deployed origin, without a trailing slash. Never log a QR or invitation.
 
+## Check the download
+
+Run `npm run test:download` after installing the Playwright browsers. The test builds temporary sites with and without sample ZIPs, downloads the archives and checksums from localhost, compares the received bytes, checks the phone layout and rejects a damaged package. Pass a [signed staging folder](../RELEASING.md#apple-signing-and-notarization) as `npm run test:download -- /path/to/signed/Web` to test the real downloads. The test only modifies temporary copies.
+
 ## Deploy
 
 The production build includes [Pocketdive’s license](public/license.txt) and [third-party notices](public/third-party.txt). Regenerate both from the repository root with `python3 scripts/notices.py` after installing locked dependencies.
+
+A regular checkout has no download button. Only the staged production build includes `Web/downloads` and links to its two matching ZIPs and checksums. Keep that directory outside the Git checkout. The Vite build verifies that the files match the checksum list. It does not verify Apple signatures. Use only the output of the signed packaging command.
 
 The Vercel project root must be **Web**. Deploy only this directory. Exclude native build artifacts, installers, credentials and signing materials from the deployment. The server uses short-lived regional runtime cache entries, so select a single function region. Eviction can require scanning a fresh code. Session content is sent over WebRTC.
 

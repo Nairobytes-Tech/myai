@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { defineConfig } from "vite"
+import { macDownload } from "./downloads.ts"
 import react from "@vitejs/plugin-react"
 import pair from "./api/pair.ts"
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [
     react(),
+    macDownload("downloads", command === "build"),
     {
       name: "dev-pair",
       configureServer(server) {
@@ -29,4 +31,4 @@ export default defineConfig({
       },
     },
   ],
-})
+}))
