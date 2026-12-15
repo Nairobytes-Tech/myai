@@ -35,6 +35,7 @@ type pocketReply struct {
 	ICEServers []webrtc.ICEServer
 }
 
+var errTurnWait = errors.New("TURN request throttled")
 var pairingFailed = errors.New("phone pairing unavailable")
 
 func newPocketRoom(local bool) (*pocketRoom, string) {
@@ -77,6 +78,9 @@ func (r *pocketRoom) api(ctx context.Context, action, slot, box string) (pocketR
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		if resp.StatusCode == http.StatusTooManyRequests && action == "turn" {
+			return result, errTurnWait
+		}
 		return result, pairingFailed
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, 64000)).Decode(&result)
@@ -177,7 +181,17 @@ func (r *pocketRoom) negotiate(ctx context.Context, qr string, bind func(*webrtc
 	servers := []webrtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
 	var extra []webrtc.ICEServer
 	if created.Turn {
-		if reply, err := r.api(ctx, "turn", "", ""); err == nil {
+		reply, err := r.api(ctx, "turn", "", "")
+		if errors.Is(err, errTurnWait) {
+			// A newly written hello can take a moment to reach the serving instance.
+			select {
+			case <-time.After(900 * time.Millisecond):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			reply, err = r.api(ctx, "turn", "", "")
+		}
+		if err == nil {
 			for _, server := range reply.ICEServers {
 				for _, url := range server.URLs {
 					if !cloudflareICE.MatchString(url) {

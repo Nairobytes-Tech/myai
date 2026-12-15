@@ -88,24 +88,34 @@ export default {
         return reply({}, 429)
       await db.set(key("turn"), true, { ttl: 300, name: "turn" })
       // Ephemeral TURN username/password only. The service token never leaves this function.
-      const result = await fetch(
+      const endpoint =
         "https://rtc.live.cloudflare.com/v1/turn/keys/" +
-          encodeURIComponent(keyId) +
-          "/credentials/generate-ice-servers",
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + secret,
-            "User-Agent": "Pocketdive/0.4",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ ttl: 7200 }),
-          signal: AbortSignal.timeout(4000),
-        },
-      )
-      if (!result.ok) return reply({}, 502)
-      const { iceServers } = await result.json()
-      return reply({ iceServers })
+        encodeURIComponent(keyId) +
+        "/credentials/generate-ice-servers"
+      for (let attempt = 0; attempt < 2; ++attempt) {
+        try {
+          const result = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + secret,
+              "User-Agent": "Pocketdive/0.4",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ ttl: 7200 }),
+            signal: AbortSignal.timeout(3250),
+          })
+          if (result.ok) {
+            const { iceServers } = await result.json()
+            if (Array.isArray(iceServers) && iceServers.some((s) => s.credential))
+              return reply({ iceServers })
+          }
+          if (result.status >= 400 && result.status < 500 && result.status !== 429) break
+        } catch {
+          // Do not log headers or credential responses. A direct path can still work.
+        }
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1050))
+      }
+      return reply({}, 502)
     }
     if (slot !== "hello" && slot !== "offer" && slot !== "answer") return reply({}, 400)
     const field = slot as "hello" | "offer" | "answer"

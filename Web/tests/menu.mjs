@@ -7,6 +7,7 @@ import { PNG } from "pngjs"
 import jsQR from "jsqr"
 import QRCode from "qrcode"
 
+const moveToTURN = process.env.HANDOFF === "turn"
 const handoff = !!process.env.HANDOFF
 const forced = process.env.POCKETDIVE_TEST_TURN_ONLY === "1"
 let paths = [],
@@ -102,26 +103,30 @@ try {
   page.on("console", (msg) => {
     if (msg.text().startsWith("transport ")) console.log(msg.text().slice(0, 85))
   })
-  await page.addInitScript((force) => {
-    const Peer = window.RTCPeerConnection
-    window.RTCPeerConnection = class extends Peer {
-      constructor(...args) {
-        super(...args)
-        window.testPeer = this
-        if (force) this.setConfiguration({ ...this.getConfiguration(), iceTransportPolicy: "relay" })
-        this.addEventListener("iceconnectionstatechange", () =>
-          console.log("transport ice", this.iceConnectionState),
-        )
-        this.addEventListener("connectionstatechange", () =>
-          console.log("transport pc", this.connectionState),
-        )
-        this.addEventListener("icecandidate", (e) =>
-          console.log("transport candidate", e.candidate?.type || "complete"),
-        )
-        this.addEventListener("datachannel", (e) => console.log("transport datachannel", e.channel.label))
+  await page.addInitScript(
+    (force) => {
+      const Peer = window.RTCPeerConnection
+      window.RTCPeerConnection = class extends Peer {
+        constructor(...args) {
+          if (force === true || (force === "second" && window.testPeer))
+            args[0] = { ...args[0], iceTransportPolicy: "relay" }
+          super(...args)
+          window.testPeer = this
+          this.addEventListener("iceconnectionstatechange", () =>
+            console.log("transport ice", this.iceConnectionState),
+          )
+          this.addEventListener("connectionstatechange", () =>
+            console.log("transport pc", this.connectionState),
+          )
+          this.addEventListener("icecandidate", (e) =>
+            console.log("transport candidate", e.candidate?.type || "complete"),
+          )
+          this.addEventListener("datachannel", (e) => console.log("transport datachannel", e.channel.label))
+        }
       }
-    }
-  }, forced)
+    },
+    moveToTURN ? "second" : forced,
+  )
   await page.goto(scan)
   // The synthetic desktops have identical dimensions and different white
   // markers. Check the received pixels so a frozen first display cannot pass.
@@ -200,6 +205,7 @@ try {
     }
     console.log("PASS recovered without a new QR, camera and mic remained off, screen and speech resumed")
   }
+  if (moveToTURN) assert.equal(paths[1], "turn")
   if (forced) assert.deepEqual(paths, handoff ? ["turn", "turn"] : ["turn"])
   await button("Close").click()
   await until(() => ended, "session end")
