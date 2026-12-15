@@ -43,6 +43,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build
           test -f "$RUNNER_TEMP/iphone/Build/Products/Debug-iphoneos/Pocketdive.app/sky.webp"
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: Host/go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - name: Test host without device permissions
         working-directory: Host
         run: |
