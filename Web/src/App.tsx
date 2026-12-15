@@ -19,6 +19,11 @@ import { Session, type State } from "./session"
 import { Mac, Phone } from "./Live"
 import { restore, forget } from "./grant"
 
+// Only move new visits. An older Mac's QR and a returning phone must stay
+// with their original signaling service and origin-bound browser key.
+const previousSite = ["https://getpocketdive.vercel.app", "https://pocketdive-cyan.vercel.app"].includes(
+  location.origin,
+)
 const params = new URLSearchParams(location.hash.slice(1))
 const returning = location.hash ? undefined : await restore()
 const native = params.has("pocket") || !!returning?.menu
@@ -319,6 +324,10 @@ export default function App() {
   const [link, setLink] = useState(() => new Session(secret !== null || !!returning, native, returning))
   const s = useSyncExternalStore(link.subscribe, link.get)
   useEffect(() => {
+    if (previousSite && !link.phone) {
+      location.replace("https://pocketdive.ai/")
+      return
+    }
     if (!isGuest) void link.start(secret ?? undefined)
   }, [link, isGuest])
   function restart() {

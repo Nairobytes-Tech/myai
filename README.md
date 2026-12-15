@@ -20,7 +20,7 @@ Move the resulting **Pocketdive.app** to Applications and open it. A local devel
 
 ## Connect
 
-Click the parachute in the Mac menu bar. Scan the QR with your iPhone camera and tap the link. **Enter the six digits shown on your own phone into the menu**, then click **Connect my phone**. Never use digits someone sent you. A wrong answer, dismissing the menu or waiting a minute cancels the attempt. Older Mac builds through 0.4.4 lack this check. Update before sharing.
+Click the parachute in the Mac menu bar. Scan the QR with your iPhone camera. In Mac 0.5.1 the link opens [pocketdive.ai](https://pocketdive.ai/). Check the address before connecting. **Enter the six digits shown on your own phone into the menu**, then click **Connect my phone**. Never use digits someone sent you. A wrong answer, dismissing the menu or waiting a minute cancels the attempt. Older Mac builds through 0.4.4 lack this check. Update before sharing.
 
 Approving gives that phone access to every connected display and, when enabled, voice commands to Skydive. Pair in private. If an unexpected prompt appears, decline it. [See how pairing and recovery work](PRIVACY.md).
 
