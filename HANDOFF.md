@@ -43,6 +43,10 @@ If the download is unavailable, set `BLACKHOLE_PKG` to an absolute path to the o
 5. Check **Camera**, flip, hide, **Unmute**, **Mute** and **Close**. Confirm Listening and input selection on the Mac while speaking. Verify restoration after mute, disconnect, screen lock and sleep. Check Skydive manually if its button cannot be found.
 6. For the alternate desktop website or native iPhone client, end the current connection and use **Settings**. Only one helper can run at a time. The [web guide](Web/README.md) explains browser approval. The native viewer uses **Use the private iPhone app** and its Sharing switch.
 
+### Test cellular on an enrolled Mac
+
+Follow [the Cloudflare setup](Web/README.md#cloudflare-turn) once per beta Mac. Scan from Wi-Fi, then switch off Wi-Fi on the phone while keeping the same Safari page active. Keep the Mac physically secure, awake and unlocked. If the connection drops, expect capture to pause, then the screen to return within two minutes. Verify the selected route on the phone. A direct route is also possible on cellular. Confirm that voice and camera remain off after reconnection, enable them again and verify that both work. Close the session and confirm the old QR fails. The two-hour limit covers the entire session.
+
 ## 4. Optional native iPhone app
 
 Open `Pocketdive.xcodeproj` in Xcode. Add your Apple Account under Xcode Settings → Apple Accounts. In the Pocketdive target’s Signing & Capabilities panel choose your team, keep automatic signing on and replace the placeholder bundle identifier with a unique identifier you control. Keep that identifier stable for subsequent updates. No original developer profile or signing key is needed.
@@ -63,7 +67,7 @@ Pair the iPhone in Xcode Device Hub. On iOS 27 with Xcode 27, try Pair Nearby De
 
 ### Connection and privacy boundaries
 
-Both devices need a direct route to one private IPv4 address on TCP 49721. Prefer the same trusted Wi-Fi for initial setup. An existing VPN may work if the selected address is reachable. There is no hosted TURN or NAT traversal. Do not port-forward the host. The Mac prefers en0, then another en interface, then another eligible address. After a network change, toggle Sharing and pair again if the address changed.
+For the optional native iPhone app only, both devices need a direct route to one private IPv4 address on TCP 49721. Prefer the same trusted Wi-Fi for initial setup. An existing VPN may work if the selected address is reachable. The native R1 protocol does not use TURN or NAT traversal. Do not port-forward the host. The Mac prefers en0, then another en interface, then another eligible address. After a network change, toggle Sharing and pair again if the address changed.
 
 The native iPhone app’s R1 QR or text invitation contains a **reusable bearer credential** and certificate pin. Never send one in chat or commit it. The host uses the OS credential store. The iPhone uses its device-only Keychain. Forgetting a host removes the phone’s local copy only. To revoke all invitations, stop sharing, then run the standalone helper locally with `-ip YOUR_PRIVATE_IP -reset -pair` after confirming the reset with the owner. Keep its output private, stop it with Control-C, restart menu sharing and re-pair. One authenticated session is allowed at a time.
 

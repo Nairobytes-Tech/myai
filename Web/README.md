@@ -36,6 +36,25 @@ The desktop website harness decodes its QR in memory. It checks pre-approval iso
 
 The Vercel project root must be **Web**. Deploy only this directory. Keep the native sources, driver, installers, test credentials and signing materials private. The server uses short-lived regional runtime cache entries, so select a single function region. Eviction can require scanning a fresh code. Session content is sent over WebRTC.
 
-STUN runs by default. For restrictive NATs provision a [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/) and set server-side TURN_KEY_ID and TURN_KEY_API_TOKEN in Vercel, then redeploy. Never expose the key in client variables. Check usage limits and add durable throttling before opening paid TURN to the public. The current rate limiter is per function instance. Verify **Via TURN** in the Mac tab with a restrictive network. For an isolated test, supply a loopback TURN server as POCKETDIVE_TEST_TURN=127.0.0.1:PORT and POCKETDIVE_TEST_PASSWORD for user probe to the browser harness only.
+### Cloudflare TURN
+
+STUN runs by default. The menu app on an enrolled Mac can use Cloudflare TURN when WebRTC cannot connect directly. The optional desktop website and unenrolled installations use direct connections. The optional native iPhone app has its own private network requirements.
+
+1. Create a dedicated [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/). Save the ID and API token in Vercel as sensitive server-side production variables `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`. Never ship them in a client, bundle or QR.
+2. On the Mac to enroll, run `/Applications/Pocketdive.app/Contents/MacOS/Pocketdive --turn-id` as the person who uses Pocketdive. This creates a random installation secret in that user’s local application preferences if needed. It prints only the SHA-256 hash of the lowercase hex string. Keep installation details private.
+3. Add the hash to the sensitive production variable `TURN_HOST_HASHES`. Preserve the existing comma-separated list. Temporary entries can use `hash:unixExpirySeconds`. Redeploy the Web project and reopen the Mac app. To revoke future issuance, remove that entry and redeploy. Already issued credentials can last up to two hours.
+4. Scan the menu QR and keep the same Safari page open while switching networks. Verify **Direct** or **Via TURN** on the phone. Reconnection has a two-minute limit. After recovery verify the mic and camera are off, then test both again.
+
+Use a dedicated, expiring test enrollment for the following synthetic production checks. Set `POCKETDIVE_TURN_ACCESS` privately in the test environment to a random 64-character lowercase hex string. Enroll its SHA-256 hash as above. Never print the secret or pass it as a command argument. The first two runs force the phone to use TURN after an interruption. The last run forces TURN throughout.
+
+```sh
+PRODUCTION=1 WEBKIT=1 HANDOFF=turn npm run test:menu
+PRODUCTION=1 HANDOFF=turn npm run test:menu
+PRODUCTION=1 WEBKIT=1 HANDOFF=1 POCKETDIVE_TEST_TURN_ONLY=1 npm run test:menu
+```
+
+The helper checks its selected ICE candidate pair. The tests also check for display pixels and fresh microphone samples. They simulate the outage and media. Repeat on a physical iPhone with Wi-Fi off to confirm carrier behavior. For a separate loopback test of the desktop website, supply a local TURN server as `POCKETDIVE_TEST_TURN=127.0.0.1:PORT` and `POCKETDIVE_TEST_PASSWORD` for user `probe` to the browser harness only.
+
+Review [Cloudflare usage and pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) before enrolling more Macs. The current rate limiter is per function instance. Add durable quotas and a managed enrollment flow before offering metered access publicly.
 
 Both the menu host and the Mac voice bridge use the exact production origin in Host/webvoice.go. Development localhost is permitted only with the synthetic host. Update that allowlist, the app launch URL and the tests together when changing domains. See [the architecture comparison](../ARCHITECTURE.md).

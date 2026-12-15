@@ -20,7 +20,13 @@ The main display opens automatically. Switch between displays at the top of your
 - **Camera** opens a floating preview on the Mac. Keep it visible to Skydive. Tap again to hide it.
 - **Close** on the phone or **End session** on the Mac stops sharing. Check that Skydive is muted and your original Mac microphone is restored.
 
-The phone never sends clicks or keystrokes. There is no Mac audio return. A direct connection can work across networks. Some cellular and corporate networks require a hosted TURN service, which the beta still needs.
+The phone never sends clicks or keystrokes. There is no Mac audio return. If a direct connection fails, [enrolled beta Macs](Web/README.md#cloudflare-turn) can use Cloudflare TURN.
+
+## Leave home with an active session
+
+Pair before leaving. Keep the same Safari page open in the foreground and leave your Mac awake, unlocked and physically secure. If the connection drops while switching from Wi-Fi to cellular, Pocketdive pauses sharing and tries to reconnect for up to two minutes. **Via TURN** means the connection is going through Cloudflare. **Direct** can also work over cellular. Turn the microphone or camera back on when you’re ready.
+
+The session lasts up to two hours. Locking the Mac, putting it to sleep, closing or reloading the page, or missing the reconnection window requires a new scan at the Mac.
 
 [Connection paths and limits](ARCHITECTURE.md) · [Developer handoff](HANDOFF.md) · [Web development and deployment](Web/README.md)
 
