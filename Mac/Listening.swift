@@ -86,7 +86,7 @@ import Carbon
         }
         guard !Task.isCancelled else { return }
         guard let cable = Inputs.cable, Inputs.current == cable else {
-          report?("Skydive stayed muted. Turn on Switch microphone on Talk in Settings and try again.")
+          report?("Skydive stayed muted. In Settings → Advanced, turn on “Use iPhone as Mac mic” and try again.")
           return
         }
       }

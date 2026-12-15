@@ -9,6 +9,7 @@ struct Panel: View {
   @ObservedObject var m: Model
   @State private var pair = false
   @State private var settings = false
+  @State private var advanced = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -23,7 +24,9 @@ struct Panel: View {
       }.frame(width: 358, height: 150).clipped()
 
       VStack(alignment: .leading, spacing: 14) {
-        if settings {
+        if advanced {
+          advancedSettings
+        } else if settings {
           preferences
         } else if m.running || m.privateMode {
           privateViewer
@@ -44,6 +47,7 @@ struct Panel: View {
         Divider()
         HStack {
           Button {
+            if advanced { advanced = false; return }
             if !settings && m.pocket && !m.connected { m.stop() }
             settings.toggle()
             if !settings { m.opened() }
@@ -56,7 +60,7 @@ struct Panel: View {
       }.padding(19)
     }.frame(width: 358).background(ink).foregroundStyle(.white).preferredColorScheme(.dark)
       .toggleStyle(.switch).controlSize(.small).tint(blue)
-      .onDisappear { pair = false; settings = false }
+      .onDisappear { pair = false; settings = false; advanced = false }
       .onChange(of: m.running) { _, _ in pair = false }
   }
 
@@ -92,10 +96,10 @@ struct Panel: View {
 
   private var pairing: some View {
     VStack(spacing: 11) {
-      Text(m.pairing ? "Connecting…" : "Scan with your iPhone").font(.system(size: 18, weight: .semibold))
+      Text(m.pairing ? "Connecting…" : "Scan with your iPhone camera").font(.system(size: 18, weight: .semibold))
       if let qr = m.qr {
         code(qr)
-        detail("Open the link in Safari. Anyone who scans this code can see your displays. Keep it private.")
+        detail("Tap the link that appears in Camera. Keep this code private. Anyone who scans it can see your screens.")
         Button { m.startPocket() } label: {
           Label("New code", systemImage: "arrow.clockwise")
         }.buttonStyle(.plain).foregroundStyle(blue)
@@ -110,7 +114,7 @@ struct Panel: View {
     VStack(alignment: .leading, spacing: 14) {
       heading(m.recovering ? "Reconnecting…" : m.connected ? "iPhone connected" : "Connecting…", "iphone.gen3")
       if m.recovering {
-        detail("Your screen, microphone and camera are paused. Keep Safari open on your iPhone to reconnect within two minutes.")
+        detail("Sharing is paused. Keep the page open on your iPhone. We’ll try to reconnect for two minutes.")
       } else if m.pocket {
         detail(m.offeredDisplays == 1 ? "Your Mac display is visible on your phone." :
           m.offeredDisplays == 2 ? "Both displays are available on your phone." :
@@ -143,21 +147,57 @@ struct Panel: View {
 
   @ViewBuilder private var preferences: some View {
     heading("Settings", "gearshape")
-    setting("Switch microphone on Talk", $m.automatic)
-    setting("Start Skydive on Talk", $m.autoListen)
-    setting("Reopen at login", Binding(get: { m.login }, set: { m.setLogin($0) }))
+    setting("Open at login", "Start Pocketdive when you sign in to this Mac.",
+      Binding(get: { m.login }, set: { m.setLogin($0) }))
     if m.viewOnly && m.child == nil {
-      Button("Set up voice") { m.viewOnly = false; settings = false; m.opened() }
+      action("Set up voice", "mic") { m.viewOnly = false; settings = false; m.opened() }
     }
+    if !m.notice.isEmpty { detail(m.notice) }
     Divider()
-    Button("Screen Recording…") { m.permissions(false) }
-    Button("Accessibility…") { m.permissions(true) }
-    Button("Open Skydive  ⌃Space") { m.shortcut(false) }
-    Button("Toggle Skydive voice  ⌃⌥Space") { m.shortcut(true) }
+    Text("Mac permissions").font(.headline)
+    permission("Screen Recording", "display", m.screenOK) { m.permissions(false) }
+    permission("Accessibility", "accessibility", m.accessOK) { m.permissions(true) }
+    Divider()
+    Button { advanced = true } label: {
+      HStack {
+        Label("Advanced", systemImage: "slider.horizontal.3")
+        Spacer()
+        Image(systemName: "chevron.right")
+      }.font(.system(size: 13, weight: .medium)).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+
+  private func permission(_ title: String, _ symbol: String, _ granted: Bool,
+                          _ open: @escaping () -> Void) -> some View {
+    Button(action: open) {
+      HStack {
+        Label(title, systemImage: symbol)
+        Spacer()
+        Text(granted ? "Allowed" : "Set up").foregroundStyle(granted ? Color.mint : blue)
+        Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
+      }.font(.system(size: 13)).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+
+  @ViewBuilder private var advancedSettings: some View {
+    heading("Advanced", "slider.horizontal.3")
+    setting("Use iPhone as Mac mic",
+      "Unmute to switch your Mac’s input to your phone. Mute to switch it back.", $m.automatic)
+      .disabled(m.voice)
+    setting("Sync Skydive’s mic",
+      "Unmute on your phone to start listening in Skydive. Mute to stop.", $m.autoListen)
+      .disabled(m.voice)
+    if m.voice { detail("Mute your phone before changing voice settings.") }
+    Divider()
+    HStack {
+      Button("Open Skydive  ⌃Space") { m.shortcut(false) }
+      Button("Toggle voice  ⌃⌥Space") { m.shortcut(true) }
+    }
     if !m.browser && !m.connected && !m.running {
       Divider()
-      Button("Use web pairing on this Mac") { m.openPocketdive() }
-      Button("Use the private iPhone app") { m.privateSharing(true); settings = false }
+      Text("Other ways to connect").font(.headline)
+      Button("Pair from a browser on this Mac") { m.openPocketdive() }
+      Button("Use the private iPhone app") { m.privateSharing(true); settings = false; advanced = false }
     }
   }
 
@@ -180,7 +220,7 @@ struct Panel: View {
       if m.running {
         action("Pair iPhone app", "qrcode") { pair = true }.disabled(m.qr == nil)
       } else {
-        action("Back to Safari pairing", "safari") { m.privateSharing(false) }
+        action("Back to browser pairing", "qrcode.viewfinder") { m.privateSharing(false) }
       }
     }
   }
@@ -197,11 +237,13 @@ struct Panel: View {
     Text(text).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.76))
       .fixedSize(horizontal: false, vertical: true)
   }
-  private func setting(_ title: String, _ value: Binding<Bool>) -> some View {
-    HStack {
-      Text(title)
-      Spacer()
-      Toggle(title, isOn: value).labelsHidden().accessibilityLabel(title)
+  private func setting(_ title: String, _ explanation: String, _ value: Binding<Bool>) -> some View {
+    HStack(alignment: .top, spacing: 14) {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(.system(size: 14, weight: .semibold))
+        detail(explanation)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+      Toggle(title, isOn: value).labelsHidden().accessibilityLabel(title).accessibilityHint(explanation)
     }
   }
   func action(_ title: String, _ icon: String, _ perform: @escaping () -> Void) -> some View {
