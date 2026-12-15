@@ -10,6 +10,7 @@ struct Panel: View {
   @State private var pair = false
   @State private var settings = false
   @State private var advanced = false
+  @State private var terms = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -53,44 +54,67 @@ struct Panel: View {
             if !settings { m.opened() }
           } label: {
             Label(settings ? "Back" : "Settings", systemImage: settings ? "chevron.left" : "gearshape")
-          }.buttonStyle(.plain).foregroundStyle(blue)
+          }.buttonStyle(.plain).foregroundStyle(blue).disabled(m.installingMic)
           Spacer()
           Button("Quit Pocketdive") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
         }
       }.padding(19)
     }.frame(width: 358).background(ink).foregroundStyle(.white).preferredColorScheme(.dark)
       .toggleStyle(.switch).controlSize(.small).tint(blue)
-      .onDisappear { pair = false; settings = false; advanced = false }
+      .onDisappear { pair = false; settings = false; advanced = false; terms = false }
       .onChange(of: m.running) { _, _ in pair = false }
   }
 
   @ViewBuilder private var setup: some View {
-    if !m.skydiveOK && !m.viewOnly {
+    if m.installingMic {
+      HStack(spacing: 10) {
+        ProgressView().controlSize(.small)
+        Text("Setting up your microphone…").font(.headline)
+      }
+    } else if !m.skydiveOK && !m.viewOnly {
       heading("Open Skydive", "waveform")
-      detail("In ChatGPT on this Mac, select Skydive in the sidebar and finish setup. Then reopen this menu.")
-      action("Set up Skydive", "arrow.up.right") { m.openSkydiveSetup() }
+      detail("Select Skydive in the ChatGPT sidebar on this Mac.")
+      action("Open ChatGPT", "arrow.up.right") { m.openSkydiveSetup() }
     } else if !m.screenOK {
       heading("Show your Mac on your phone", "display")
-      detail("Allow Screen Recording for Pocketdive. You’ll be able to switch between all your displays on your phone.")
+      detail("Allow Screen Recording to see all your displays.")
       action("Allow screen access", "display") { m.permissions(false) }
-      detail("Reopen Pocketdive if macOS asks you to quit.")
     } else if m.needsRestart {
-      heading("Restart to finish setup", "arrow.clockwise")
-      detail("Save your work and restart this Mac to finish setting up the phone microphone.")
+      heading("Restart to enable voice", "arrow.clockwise")
+      detail("Your microphone is installed. Restart your Mac when you’re ready.")
     } else if !m.driver {
-      heading("Finish voice setup", "mic")
-      detail("The phone microphone needs one more component. It’s included with Pocketdive. Save your work before restarting.")
-      action("Finish voice setup", "mic") { m.installDriver() }
+      microphoneConsent
     } else if !m.accessOK && m.autoListen {
       heading("Talk to Skydive", "waveform")
-      detail("Allow Accessibility so Pocketdive can start and mute Skydive when you use your phone mic. macOS grants broad access to this Mac.")
+      detail("Accessibility lets Pocketdive unmute and mute Skydive. It grants broad access to your Mac.")
       action("Allow Accessibility", "accessibility") { m.permissions(true) }
     } else {
       action("Show pairing code", "qrcode") { m.opened() }
     }
-    if m.screenOK && !m.readyForQR {
-      Button("Continue with screen and camera") { m.startPocket(screenOnly: true) }
+    if m.screenOK && !m.readyForQR && !m.installingMic {
+      Button("Continue without voice") { m.startPocket(screenOnly: true) }
         .buttonStyle(.plain).foregroundStyle(blue).frame(maxWidth: .infinity)
+    }
+  }
+
+  @ViewBuilder private var microphoneConsent: some View {
+    heading("Use your iPhone mic", "mic")
+    if let text = MicrophoneSetup.license, MicrophoneSetup.validBundle {
+      detail("The included audio driver needs admin approval and a Mac restart.")
+      Button { terms.toggle() } label: {
+        Label(terms ? "Hide license" : "View license", systemImage: terms ? "chevron.up" : "chevron.down")
+          .font(.system(size: 13, weight: .medium))
+      }.buttonStyle(.plain).foregroundStyle(blue)
+      if terms {
+        ScrollView {
+          Text(text).textSelection(.enabled).font(.system(size: 12))
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+        }.frame(height: 150).background(.white.opacity(0.07), in: .rect(cornerRadius: 10))
+      }
+      if m.installFailed { detail("Couldn’t install the microphone. Try again or continue without voice.") }
+      action("Agree & Install", "mic") { m.installDriver() }
+    } else {
+      detail("The microphone component couldn’t be verified. Get a fresh copy of Pocketdive.")
     }
   }
 

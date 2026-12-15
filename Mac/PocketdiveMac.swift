@@ -61,7 +61,10 @@ func makeCode(_ invitation: String) -> NSImage? {
   var popoverOpen = false
   var closePopover: (() -> Void)?
   var readyForQR: Bool { screenOK && (viewOnly || (skydiveOK && driver && (!autoListen || accessOK))) }
-  var needsRestart: Bool { !driver && FileManager.default.fileExists(atPath: "/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver") }
+  var needsRestart: Bool { !driver && MicrophoneSetup.installed }
+  @Published var installingMic = false
+  @Published var installFailed = false
+  var showSetup: (() -> Void)?
   var offeredDisplays = 0
 
   var prompt: NSAlert?
@@ -112,13 +115,6 @@ func makeCode(_ invitation: String) -> NSImage? {
       notice = ""
     }
     if !running && !browser { address = privateAddress() ?? "No private network" }
-    if driver && notice.hasPrefix("Restart your Mac") {
-      notice = ""
-    }
-    if !driver && notice.isEmpty &&
-      FileManager.default.fileExists(atPath: "/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver") {
-      notice = "Restart your Mac to finish audio setup."
-    }
   }
   func openSkydiveSetup() {
     if let chat = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
@@ -131,7 +127,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   func opened() {
     popoverOpen = true
     refresh()
-    if skydiveOK && driver && accessOK { viewOnly = false }
+    if skydiveOK && driver && (accessOK || !autoListen) { viewOnly = false }
     if child == nil {
       ended = false
       startPocket()
@@ -142,7 +138,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     if pocket && !connected { stop() }
   }
   func startPocket(screenOnly: Bool = false) {
-    guard popoverOpen, !privateMode, !running, !browser, !connected else { return }
+    guard popoverOpen, !privateMode, !running, !browser, !connected, !installingMic else { return }
     if pocket { stop() }
     if screenOnly { viewOnly = true }
     guard readyForQR, child == nil else { return }
@@ -166,9 +162,19 @@ func makeCode(_ invitation: String) -> NSImage? {
     if !active { startPocket() }
   }
   func installDriver() {
-    guard !driver, let url = Bundle.main.url(forResource: "BlackHole2ch", withExtension: "pkg")
-    else { return }
-    NSWorkspace.shared.open(url)
+    // Local consent only. No launch, web URL or remote message calls this action.
+    guard !testMode, popoverOpen, !installingMic, child == nil, !viewOnly else { return }
+    refresh()
+    guard !driver, !needsRestart else { return }
+    installingMic = true
+    installFailed = false
+    Task { @MainActor in
+      let result = await MicrophoneSetup.install()
+      refresh()
+      installingMic = false
+      installFailed = result == .failed || (result == .installed && !driver && !needsRestart)
+      if !popoverOpen && !driver && result != .cancelled { showSetup?() }
+    }
   }
   func openPocketdive() {
     NSWorkspace.shared.open(pocketdiveSite)
@@ -187,7 +193,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
     driver = Inputs.cable != nil
     guard driver || testMode else {
-      showMessage("Finish voice setup", "Open Pocketdive in the menu bar and choose Finish voice setup. You can still share your screens and phone camera.")
+      showMessage("Finish voice setup", "Open Pocketdive in the menu bar and enable your phone microphone. You can still share your screens and phone camera.")
       return
     }
     notice = ""
@@ -498,11 +504,11 @@ func makeCode(_ invitation: String) -> NSImage? {
         m.event("session -")
         let brand = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
         let art = Bundle.main.url(forResource: "sky", withExtension: "webp").flatMap { NSImage(contentsOf: $0) }
-        let ok = ready && meter && !m.connected && !m.voice && m.level == 0 && m.delay.isEmpty
+        let ok = MicrophoneSetup.validBundle && ready && meter && !m.connected && !m.voice && m.level == 0 && m.delay.isEmpty
           && brand == "Pocketdive" && art?.isValid == true
         print("BlackHole detected:", m.driver)
         self.model.stop()
-        print(ok ? "PASS: helper, pipe, ready, QR and Pocketdive artwork" : "FAIL")
+        print(ok ? "PASS: helper, pipe, QR, artwork, microphone package and license" : "FAIL")
         guard ok else { exit(1) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
           print("FAIL: browser voice timeout")
@@ -533,6 +539,9 @@ func makeCode(_ invitation: String) -> NSImage? {
     icon()
     pop.delegate = self
     model.closePopover = { [weak self] in self?.pop.performClose(nil) }
+    model.showSetup = { [weak self] in
+      if let self, !self.pop.isShown { self.toggle() }
+    }
     pop.behavior = .transient
     pop.animates = false
     pop.contentViewController = NSHostingController(rootView: Panel(m: model))
