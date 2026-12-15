@@ -1,4 +1,4 @@
-import { Pocket } from "./pocket"
+import { Pocket, type ListeningState } from "./pocket"
 import { Invite } from "./pair"
 import { VoiceBridge, type VoiceStatus } from "./voice"
 
@@ -18,9 +18,8 @@ export type State = {
   microphone?: MediaStreamTrack
   busy: string
   route: string
+  listening: ListeningState
   voice: VoiceStatus
-  network: string
-  delay: number
 }
 type Item = Omit<Screen, "track">
 const init = (phone: boolean): State => ({
@@ -35,8 +34,7 @@ const init = (phone: boolean): State => ({
   screen: [],
   busy: "",
   voice: "off",
-  network: "",
-  delay: 0,
+  listening: "off",
   route: "",
 })
 export const stopped = (track?: MediaStreamTrack) => track?.stop()
@@ -45,7 +43,6 @@ export class Session {
   private pc!: RTCPeerConnection
   private channel?: RTCDataChannel
   private bridge?: VoiceBridge
-  private statsTimer?: number
   private mediaVersion = 0
   private expiry?: number
   private wait?: number
@@ -92,10 +89,11 @@ export class Session {
       () => this.end("Your Mac ended the session."),
       this.interrupted,
       () => {
-        this.pocket?.stopMic()
+        this.pocket?.stopMic(true)
         stopped(this.state.microphone)
         this.patch({ microphone: undefined, alert: "Your microphone paused. Tap Unmute to resume." })
       },
+      (listening) => this.patch({ listening }),
     )
   }
   private interrupted = () => {
@@ -107,7 +105,6 @@ export class Session {
     const key = this.resumeKey
     this.resumeKey = ""
     ++this.mediaVersion
-    clearInterval(this.statsTimer)
     clearTimeout(this.grace)
     this.pc.onconnectionstatechange = null
     this.pocket.close(false)
@@ -127,7 +124,7 @@ export class Session {
   private keepAwake = async () => {
     if (document.hidden && this.phone) {
       ++this.mediaVersion
-      this.pocket?.stopMic()
+      this.pocket?.stopMic(!!this.state.microphone)
       this.pocket?.stopCamera()
       // iOS may suspend background tabs. Stop local capture before suspension.
       for (const kind of ["microphone", "camera"] as const) {
@@ -161,7 +158,6 @@ export class Session {
     this.pocket?.close()
     this.send({ type: "bye" })
     this.bridge?.close()
-    clearInterval(this.statsTimer)
     this.invite.dispose()
     clearTimeout(this.expiry)
     clearTimeout(this.wait)
@@ -181,7 +177,7 @@ export class Session {
       const pc = this.pc
       pc.onconnectionstatechange = null
       // Give the ordered channel a moment to deliver an intentional Close.
-      if (this.pocket) window.setTimeout(() => pc.close(), 200)
+      if (this.pocket && this.state.phase === "live") window.setTimeout(() => pc.close(), 1200)
       else pc.close()
     }
     this.patch({ ...init(this.phone), microphone: undefined, camera: undefined, phase: "ended", message })
@@ -207,6 +203,11 @@ export class Session {
         () => this.end("This pairing code expired. Start again on your Mac."),
         300000,
       )
+      if (typeof RTCPeerConnection === "undefined") {
+        throw Error(
+          "This browser can’t connect to your Mac. Scan the code again and open the link in your phone’s main browser.",
+        )
+      }
       const pc = (this.pc = new RTCPeerConnection({
         iceServers: [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }],
         bundlePolicy: "max-bundle",
@@ -260,7 +261,7 @@ export class Session {
       this.end(
         e instanceof Error && e.name === "Error"
           ? e.message
-          : "Pairing failed. Use a fresh code in Safari or Chrome and check your connection.",
+          : "Check your connection, then scan a new code on your Mac.",
       )
     }
   }
@@ -299,32 +300,6 @@ export class Session {
     clearTimeout(this.expiry)
     this.patch({ phase: "live" })
     void this.keepAwake()
-    void this.stats()
-    this.statsTimer = window.setInterval(() => void this.stats(), 4000)
-  }
-  private async stats() {
-    try {
-      const stats = await this.pc.getStats()
-      const selected = [...stats.values()].find((row) => row.type === "transport")?.selectedCandidatePairId
-      const pair = selected
-        ? stats.get(selected)
-        : [...stats.values()].find(
-            (row) => row.type === "candidate-pair" && row.state === "succeeded" && row.nominated,
-          )
-      if (!pair) return
-      const local = stats.get(pair.localCandidateId)
-      const remote = stats.get(pair.remoteCandidateId)
-      this.patch({
-        network: [local, remote].some((r) => r?.candidateType === "relay")
-          ? "Via TURN"
-          : local && remote
-            ? "Direct"
-            : "WebRTC",
-        delay: Math.round((pair.currentRoundTripTime || 0) * 1000),
-      })
-    } catch {
-      /* Stats availability varies by browser. */
-    }
   }
   approve = () => {
     if (this.phone || this.state.phase !== "check") return
@@ -394,7 +369,7 @@ export class Session {
     let track: MediaStreamTrack | undefined
     try {
       if (!navigator.mediaDevices?.getDisplayMedia)
-        throw Error("Open this page on your Mac in Chrome or Safari to share a screen.")
+        throw Error("Open this page in a desktop browser that supports sharing your screen.")
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: 24, max: 30 }, width: { ideal: 1920 } },
         audio: false,
@@ -450,7 +425,26 @@ export class Session {
   private announce() {
     this.send({ type: "feed", camera: !!this.state.camera, microphone: !!this.state.microphone })
   }
+  stopListening = () => {
+    if (
+      this.closed ||
+      !this.pocket ||
+      this.state.phase !== "live" ||
+      this.state.listening === "off" ||
+      this.state.listening === "idle" ||
+      this.state.listening === "stopping"
+    )
+      return
+    // The browser mic is cut immediately, including when a camera request
+    // is pending. This never starts a track and never ends the screen session.
+    stopped(this.state.microphone)
+    this.patch({ microphone: undefined, alert: "" })
+    this.pocket.stopMic(true)
+  }
   toggle = async (kind: "camera" | "microphone", flip = false) => {
+    if (kind === "microphone" && this.state.listening === "stopping") return
+    if (kind === "microphone" && this.state.microphone && this.state.listening !== "off")
+      return this.stopListening()
     if (!this.phone || this.state.busy || this.state.phase !== "live") return
     const version = this.mediaVersion
     const sender = this.senders[kind]
@@ -505,7 +499,8 @@ export class Session {
       }
       track.onended = () => {
         if (this.state[kind] === track) {
-          stopNative()
+          if (kind === "microphone" && direct) direct.stopMic(true)
+          else stopNative()
           this.patch({ [kind]: undefined })
           this.announce()
         }

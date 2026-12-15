@@ -1,6 +1,8 @@
-# Pocketdive in Safari
+# Pocketdive in your phone’s browser
 
-Start in the [Mac menu](../README.md). Open Pocketdive, scan the menu QR with your iPhone camera and open Safari. The link selects the menu connection automatically. The phone shows the main screen first, offers all displays available at pairing and sends voice or camera only when enabled. Hiding Safari stops phone capture. The Mac continues to own the session until disconnect or timeout. Keep the Mac awake. There is no Mac audio return.
+Start in the [Mac menu](../README.md). Open Pocketdive, scan the menu QR with your iPhone camera and tap the link. The link selects the menu connection automatically. The phone shows the main screen first, offers all displays available at pairing and sends voice or camera only when enabled. Hiding the page stops phone capture. The Mac continues to own the session until disconnect or timeout. Keep the Mac awake. There is no Mac audio return.
+
+The QR opens a standard HTTPS link. The phone browser needs WebRTC and Web Crypto for the connection, media capture for camera and microphone access, and AudioWorklet for voice. Test on physical devices as well as WebKit and Chromium. Rotate the phone while the camera is live. Verify that the display stays selected, the view fits the new orientation and all controls remain reachable.
 
 ## Optional desktop website
 
@@ -19,7 +21,8 @@ npm run build
 mkdir -p ../.build
 (cd ../Host && go build -trimpath -o ../.build/pocketdive-host .)
 npm run test:menu
-WEBKIT=1 npm run test:menu
+WEBKIT=1 LAG=1 STOP_TIMEOUT=1 npm run test:menu
+NO_SYNC=1 npm run test:menu
 SCREEN_ONLY=1 npm run test:menu
 npm run test:voice
 MEDIA=1 HELPER=1 npm test
@@ -28,7 +31,9 @@ MEDIA=1 DECLINE=1 npm test
 TAB=1 MEDIA=mac npm test
 ```
 
-The menu harness launches a synthetic Go helper, decodes a QR in memory and checks the pixel pattern from two displays, camera flip and hide, audio, mute, disconnect and replay. It expects Vite at http://127.0.0.1:5173. Set PRODUCTION=1 on the menu test to use the production pairing service with synthetic media. WebKit runs in a phone-sized viewport with generated media. Test a physical iPhone separately.
+Mac 0.4.3 and later can confirm Stop listening in the menu connection. The test harness simulates the Accessibility results over the helper pipe. It checks stopping, retry while muted, a stale reply, an unconfirmed stop and continued camera and screen delivery. Set `STOP_TIMEOUT=1` to drop one reply or `NO_SYNC=1` to test manual control.
+
+The menu harness launches a synthetic Go helper, decodes a QR in memory and checks the pixel pattern from two displays, camera flip and hide, audio, mute, disconnect and replay. It expects Vite at http://127.0.0.1:5173. Set PRODUCTION=1 on the menu test to use the production pairing service with synthetic media. WebKit runs in a phone-sized viewport with generated media. Set LAG=1 to simulate three missing-room responses after a fresh scan and check that the phone reuses its encrypted hello. Test a physical iPhone separately.
 
 The desktop website harness decodes its QR in memory. It checks pre-approval isolation, displays, camera, local gestures, audio analysis, mute and cleanup. HELPER swaps only the OS launch for an auto-approved synthetic Go process with audio output disabled. TAB captures a dedicated sample tab using Chrome. Run one voice test at a time. The optional POCKET_URL points to the deployed origin, without a trailing slash. Never log a QR or invitation.
 
@@ -43,7 +48,7 @@ STUN runs by default. The menu app on an enrolled Mac can use Cloudflare TURN wh
 1. Create a dedicated [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/). Save the ID and API token in Vercel as sensitive server-side production variables `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`. Never ship them in a client, bundle or QR.
 2. On the Mac to enroll, run `/Applications/Pocketdive.app/Contents/MacOS/Pocketdive --turn-id` as the person who uses Pocketdive. This creates a random installation secret in that user’s local application preferences if needed. It prints only the SHA-256 hash of the lowercase hex string. Keep installation details private.
 3. Add the hash to the sensitive production variable `TURN_HOST_HASHES`. Preserve the existing comma-separated list. Temporary entries can use `hash:unixExpirySeconds`. Redeploy the Web project and reopen the Mac app. To revoke future issuance, remove that entry and redeploy. Already issued credentials can last up to two hours.
-4. Scan the menu QR and keep the same Safari page open while switching networks. Verify **Direct** or **Via TURN** on the phone. Reconnection has a two-minute limit. After recovery verify the mic and camera are off, then test both again.
+4. Scan the menu QR and keep the same browser tab open while switching networks. Check that the screen reappears in the same tab. Use the test harness below to verify the network route. Reconnection has a two-minute limit. After recovery verify the mic and camera are off, then test both again.
 
 Use a dedicated, expiring test enrollment for the following synthetic production checks. Set `POCKETDIVE_TURN_ACCESS` privately in the test environment to a random 64-character lowercase hex string. Enroll its SHA-256 hash as above. Never print the secret or pass it as a command argument. The first two runs force the phone to use TURN after an interruption. The last run forces TURN throughout.
 

@@ -4,7 +4,10 @@ import Carbon
 @MainActor final class Listening {
   enum Action { case start, stop, pending }
   var work: Task<Void, Never>?
-  var managed = false
+  private(set) var managed = false
+  private(set) var stopping = false
+  private var listening = false
+  var ready: (() -> Void)?
   var hotkey: EventHotKeyRef?
   var report: ((String) -> Void)?
   func register() -> Bool {
@@ -40,13 +43,14 @@ import Carbon
     let windows = attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
     var nodes = windows.filter { attr($0, kAXTitleAttribute) as? String == "Skydive Launcher" }
     if nodes.isEmpty { nodes = windows }
+    var idle: AXUIElement?
     var remaining = 100
     while let el = nodes.popLast(), remaining > 0 {
       remaining -= 1
       if attr(el, kAXRoleAttribute) as? String == kAXButtonRole {
         for key in [kAXDescriptionAttribute, kAXTitleAttribute, kAXHelpAttribute] {
           switch attr(el, key) as? String {
-          case "Speak to Skydive", "Unmute microphone": return (.start, el)
+          case "Speak to Skydive", "Unmute microphone": idle = el
           case "Mute microphone": return (.stop, el)
           case "Cancel voice connection": return (.pending, el)
           default: break
@@ -57,12 +61,13 @@ import Carbon
         nodes.append(contentsOf: children)
       }
     }
-    return nil
+    return idle.map { (.start, $0) }
   }
   func press(_ b: AXUIElement) -> Bool {
     AXUIElementPerformAction(b, kAXPressAction as CFString) == .success
   }
   func toggle() {
+    guard !stopping else { return }
     if let (state, b) = button(), state != .start {
       work?.cancel()
       if !press(b) { report?("Couldn’t mute Skydive. Check its microphone.") }
@@ -72,6 +77,8 @@ import Carbon
   }
   func start(remote: Bool) {
     work?.cancel()
+    stopping = false
+    listening = false
     if remote { managed = true }
     work = Task { [weak self] in
       guard let self else { return }
@@ -86,7 +93,7 @@ import Carbon
         }
         guard !Task.isCancelled else { return }
         guard let cable = Inputs.cable, Inputs.current == cable else {
-          report?("Skydive stayed muted. Turn on Switch microphone on Talk in Settings and try again.")
+          report?("Skydive stayed muted. In Settings → Advanced, turn on “Use iPhone as Mac mic” and try again.")
           return
         }
       }
@@ -110,6 +117,8 @@ import Carbon
         guard !Task.isCancelled else { return }
         if let (state, b) = button() {
           if state == .stop {
+            listening = true
+            if remote { ready?() }
             report?("")
             return
           }
@@ -124,17 +133,41 @@ import Carbon
       if !Task.isCancelled { report?("Check Skydive. Listening couldn’t be confirmed.") }
     }
   }
-  func finish() {
-    guard managed else { return }
+  // Stop and verify by reading Skydive's own controls. A successful AXPress
+  // alone never confirms that the microphone has stopped.
+  func finish(force: Bool = false, completion: @escaping (Bool) -> Void) {
+    guard managed || force else { completion(true); return }
+    guard !stopping else { return }
     work?.cancel()
-    managed = false
-    guard
-      !NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").isEmpty
-    else { return }
-    if let (state, b) = button() {
-      if state != .start && !press(b) { report?("Mute Skydive manually before speaking.") }
-    } else {
-      report?("Check that Skydive is muted.")
+    stopping = true
+    var check = StopListening(starting: !listening)
+    func sample() -> Bool {
+      guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").isEmpty
+      else { return true }
+      let current = button()
+      switch check.check(current?.0) {
+      case .confirmed: return true
+      case .press:
+        if let (state, element) = current, state != .start, press(element) { check.pressed(state) }
+      case .wait: break
+      }
+      return false
+    }
+    let alreadyOff = sample()
+    work = Task { [weak self] in
+      guard let self else { return }
+      var confirmed = alreadyOff
+      for _ in 0..<32 where !confirmed {
+        do { try await Task.sleep(for: .milliseconds(125)) } catch { return }
+        guard !Task.isCancelled else { return }
+        confirmed = sample()
+      }
+      guard !Task.isCancelled else { return }
+      stopping = false
+      managed = !confirmed
+      listening = false
+      report?(confirmed ? "" : "Phone muted. Check Skydive’s microphone on this Mac.")
+      completion(confirmed)
     }
   }
 }

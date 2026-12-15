@@ -213,6 +213,9 @@ try {
   }
   await mac.goto(url)
   await mac.locator(".qrbox img").waitFor()
+  const project = mac.locator(".project")
+  assert.match(await project.innerText(), /Free to use. Open source soon./)
+  assert.equal(await project.locator("a").getAttribute("href"), "https://github.com/akhchandan/Pocketdive")
   await mac.evaluate(() => document.fonts.ready)
   const png = PNG.sync.read(
     Buffer.from((await mac.locator(".qrbox img").getAttribute("src")).split(",")[1], "base64"),
@@ -251,8 +254,24 @@ try {
   } else {
     await button(mac, "Approve connection").click()
     await phone.getByText("Ready for a screen").waitFor()
+    for (const page of [mac, phone]) {
+      assert.doesNotMatch(await page.locator("body").innerText(), /Via TURN|\bDirect\b|WebRTC|Safari/)
+    }
     if (localTurn) {
-      await mac.getByText("Via TURN", { exact: false }).waitFor()
+      await mac.waitForFunction(async () => {
+        const stats = await window.pctest.getStats()
+        const entries = [...stats.values()]
+        const selected = entries.find((r) => r.type === "transport")?.selectedCandidatePairId
+        const pair = selected
+          ? stats.get(selected)
+          : entries.find((r) => r.type === "candidate-pair" && r.nominated && r.state === "succeeded")
+        return (
+          pair &&
+          [pair.localCandidateId, pair.remoteCandidateId].some(
+            (id) => stats.get(id)?.candidateType === "relay",
+          )
+        )
+      })
       console.log("PASS forced TURN transport reported by active candidate pair")
     }
     await shot(phone, "empty")
@@ -273,14 +292,14 @@ try {
     await button(phone, "Reset zoom").click()
     await button(phone, "Expand screen").click()
     await button(phone, "Unmute").waitFor()
-    await button(phone, "Expand screen").click()
+    await button(phone, "Exit full screen").click()
     await phone.setViewportSize({ width: 844, height: 390 })
     await shot(phone, "landscape")
     await phone.setViewportSize({ width: 393, height: 852 })
     if (process.env.HELPER === "1") {
       await button(mac, "Connect Mac app").click()
       await button(mac, "Disconnect voice").waitFor()
-      await phone.getByText("Pocketdive · BlackHole 2ch").waitFor()
+      await phone.getByText("Talk to Skydive", { exact: true }).waitFor()
       assert(!helper.events.includes("voice 1"))
     }
     if (!liveTab) {

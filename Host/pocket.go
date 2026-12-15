@@ -20,7 +20,7 @@ const pictureChunk = 12 * 1024
 
 // One-use Safari session. The menu owns the process via stdin. Closing the
 // pipe revokes access. Only display indexes from the Mac's list are accepted.
-func runPocket(demo, local bool, displays string, viewOnly bool) error {
+func runPocket(demo, local bool, displays string, viewOnly, syncVoice bool) error {
 	if !panel || local && !demo {
 		return pairingFailed
 	}
@@ -38,10 +38,14 @@ func runPocket(demo, local bool, displays string, viewOnly bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	defer cancel()
 	armed := make(chan struct{}, 1)
+	voice := &pocketVoice{enabled: syncVoice && !viewOnly, updates: make(chan string, 8)}
 	go func() {
 		in := bufio.NewScanner(os.Stdin)
 		for in.Scan() {
 			if in.Text() != "visible" {
+				if voice.accept(in.Text()) {
+					continue
+				}
 				break
 			}
 			select {
@@ -80,7 +84,7 @@ func runPocket(demo, local bool, displays string, viewOnly bool) error {
 				return ctx.Err()
 			}
 		}
-		err := connectPocket(ctx, room, qr, secret, onReady, demo, viewOnly, ids)
+		err := connectPocket(ctx, room, qr, secret, onReady, demo, viewOnly, ids, voice)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -95,7 +99,7 @@ func runPocket(demo, local bool, displays string, viewOnly bool) error {
 
 var transportLost = errors.New("connection interrupted")
 
-func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, onReady func(context.Context) error, demo, viewOnly bool, ids []uint32) error {
+func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, onReady func(context.Context) error, demo, viewOnly bool, ids []uint32, voice *pocketVoice) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var channel, pictures *webrtc.DataChannel
@@ -195,7 +199,7 @@ func connectPocket(parent context.Context, room *pocketRoom, qr, secret string, 
 			}
 		}
 	}
-	err = servePocket(ctx, cancel, demo, viewOnly, ids, channel, pictures, packets, photos, secret)
+	err = servePocket(ctx, cancel, demo, viewOnly, ids, channel, pictures, packets, photos, secret, voice)
 	cancel()
 	if !errors.Is(err, transportLost) || parent.Err() != nil {
 		// Tell Safari that an intentional stop must not start a recovery.
@@ -227,14 +231,14 @@ func sendPicture(dc *webrtc.DataChannel, id int, b []byte) error {
 	return nil
 }
 
-func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly bool, ids []uint32, dc, images *webrtc.DataChannel, packets <-chan webrtc.DataChannelMessage, photos <-chan []byte, resume string) error {
+func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly bool, ids []uint32, dc, images *webrtc.DataChannel, packets <-chan webrtc.DataChannelMessage, photos <-chan []byte, resume string, voice *pocketVoice) error {
 	send := func(s string) {
 		if dc.SendText(s) != nil {
 			cancel()
 		}
 	}
 	driver := !viewOnly && (demo || cableAvailable())
-	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver, "resume": resume})
+	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver, "resume": resume, "sync": driver && voice.enabled})
 	send(string(info))
 	// Limit capture to one outstanding frame. A slow phone cannot grow a queue.
 	requests := make(chan int, 1)
@@ -270,7 +274,9 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 			}
 		}
 	}()
-	var speaking bool
+	var speaking, usedMic bool
+	var pending string
+	var lastStop time.Time
 	mute := func() {
 		if speaking {
 			speaking = false
@@ -300,6 +306,11 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 				send("muted")
 			}
 			count = 0
+		case update := <-voice.updates:
+			if reply := listeningReply(update, pending, speaking); reply != "" {
+				send(reply)
+				pending = ""
+			}
 		case data := <-photos:
 			if len(data) == 2 && data[0] == 2 && data[1] == 0 {
 				photo = nil
@@ -337,6 +348,24 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 					send("pong")
 				case msg == "mute":
 					mute()
+				case strings.HasPrefix(msg, "stop-listening "):
+					id := strings.TrimPrefix(msg, "stop-listening ")
+					if !driver || !voice.enabled || !stopID(id) {
+						return pairingFailed
+					}
+					// Stop local playback before waiting for Skydive. A stop can
+					// be retried after Mute, even if no more PCM is arriving.
+					mute()
+					if !usedMic {
+						send(listeningReply("unknown "+id, id, false))
+						continue
+					}
+					if time.Since(lastStop) < 350*time.Millisecond {
+						continue
+					}
+					lastStop = time.Now()
+					pending = id
+					emit("stop-listening", id)
 
 				case strings.HasPrefix(msg, "frame "):
 					index, err := strconv.Atoi(strings.TrimPrefix(msg, "frame "))
@@ -363,7 +392,8 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 			}
 			lastPCM = time.Now()
 			if !speaking {
-				speaking = true
+				speaking, usedMic = true, true
+				pending = ""
 				emit("voice", 1)
 			}
 			if time.Since(lastMeter) > 75*time.Millisecond {

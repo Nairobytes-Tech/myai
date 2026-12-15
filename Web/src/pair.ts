@@ -75,31 +75,31 @@ export class Invite {
         signal: closing ? undefined : AbortSignal.any([this.abort.signal, AbortSignal.timeout(10000)]),
         keepalive: closing,
       })
-    // The phone may detect a network switch before the Mac does. Wait
-    // for its one-use room, reusing the same nonce and encrypted message.
-    const attempt = async () => {
-      for (;;) {
-        // The owner's final keepalive request must outlive the polling loop.
-        if (!closing && this.abort.signal.aborted) throw Error("Connection canceled.")
-        try {
-          const r = await perform()
-          if (
-            !this.recovering ||
-            (r.status < 500 && !(action === "send" && slot === "hello" && r.status === 410))
-          )
-            return r
-        } catch (e) {
-          if (!this.recovering || this.abort.signal.aborted) throw e
+    // The QR can be scanned before a newly created room is visible to the
+    // phone's request. Reuse the exact encrypted hello. Never create a new
+    // room or change the invitation's lifetime when retrying.
+    const hello = action === "send" && slot === "hello"
+    const retryDelays = [350, 650, 900, 1250, 1650]
+    let response: Response
+    for (let attempt = 0; ; attempt++) {
+      // The owner's final keepalive must outlive the polling loop.
+      if (!closing) this.check()
+      try {
+        response = await perform()
+        if (closing) break
+        if (hello && response.status === 410) {
+          // On a network change, the phone can detect the outage first.
+          // The session's two-minute recovery timer aborts these requests.
+          if (!this.recovering && attempt >= retryDelays.length) break
+          await delay(this.recovering ? 1100 : retryDelays[attempt])
+          continue
         }
-        this.check()
-        await delay(1100)
+        if (response.status < 500 && response.status !== 410) break
+        if (attempt >= 1 && !(this.recovering && response.status >= 500)) break
+      } catch (e) {
+        if (!this.recovering || this.abort.signal.aborted) throw e
       }
-    }
-    let response = await attempt()
-    if (!closing && (response.status === 410 || response.status >= 500)) {
-      await delay(850)
-      this.check()
-      response = await perform()
+      await delay(this.recovering ? 1100 : 850)
     }
     if (response.status === 410)
       throw Error("This code has expired or was used. Scan a new code on your Mac.")

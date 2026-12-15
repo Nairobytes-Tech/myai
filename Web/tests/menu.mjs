@@ -15,11 +15,18 @@ let paths = [],
 const local = !process.env.PRODUCTION
 const useWebkit = !!process.env.WEBKIT
 const silent = !!process.env.SCREEN_ONLY
+const sync = !silent && !process.env.LEGACY && !process.env.NO_SYNC
+const evidence = process.env.STOP_REVIEW
+let stopCount = 0,
+  previousStop = "",
+  noResponse = false,
+  cannotVerify = false
 const args = [
   "-panel",
   "-demo",
   "-pocket",
   ...(silent ? ["-no-voice"] : []),
+  ...(sync ? ["-sync-voice"] : []),
   ...(local ? ["-local-pair"] : []),
 ]
 const host = spawn(process.env.POCKETDIVE_TEST_HOST || "../.build/pocketdive-host", args)
@@ -45,7 +52,23 @@ events.on("line", (line) => {
     joined = true
     host.stdin.write("visible\n")
   }
-  if (line === "voice 1") audio = true
+  if (line === "voice 1") {
+    audio = true
+    if (sync) host.stdin.write("listening\n")
+  }
+  // Stand in for the Mac accessibility check, never the actual Skydive UI.
+  if (sync && /^stop-listening [0-9]+$/.test(line)) {
+    const id = line.split(" ")[1]
+    stopCount++
+    if (previousStop) host.stdin.write("stopped " + previousStop + "\n")
+    previousStop = id
+    if (!noResponse) {
+      const response = cannotVerify ? "unknown" : "stopped"
+      setTimeout(() => {
+        if (host.stdin.writable) host.stdin.write(response + " " + id + "\n")
+      }, 420)
+    }
+  }
   if (line === "voice 0") audio = false
   if (line.startsWith("peak ")) peak = Math.max(peak, Number(line.slice(5)))
   if (line === "photo -") hidden = true
@@ -127,6 +150,21 @@ try {
     },
     moveToTURN ? "second" : forced,
   )
+  let misses = 0
+  if (process.env.LAG) {
+    let firstHello
+    await page.route("**/api/pair", async (route) => {
+      const body = route.request().postDataJSON()
+      if (body.action === "send" && body.slot === "hello" && misses < 3) {
+        firstHello ??= body.box
+        assert(firstHello === body.box, "A retry must use the same encrypted hello")
+        misses++
+        await route.fulfill({ status: 410, json: {} })
+        return
+      }
+      await route.continue()
+    })
+  }
   await page.goto(scan)
   // The synthetic desktops have identical dimensions and different white
   // markers. Check the received pixels so a frozen first display cannot pass.
@@ -144,7 +182,13 @@ try {
       return second ? pixels[4] > 210 && pixels[0] < 60 : pixels[0] > 210 && pixels[4] < 60
     }, second)
   await seeDisplay(false)
+  assert.doesNotMatch(await page.locator("body").innerText(), /Via TURN|\bDirect\b|WebRTC|Safari/)
   assert(joined && !audio && !photos)
+  if (process.env.LAG) {
+    assert.equal(misses, 3)
+    assert.equal(invitations, 1)
+    console.log("PASS paired after three temporary missing-room responses with one QR")
+  }
   assert.equal(await page.evaluate(() => location.hash), "")
   console.log("PASS scan to screen without a Mac browser or second prompt", useWebkit ? "WebKit" : "Chromium")
   await button("Screen 2").click()
@@ -160,8 +204,102 @@ try {
     assert(!audio && !peak)
     console.log("PASS screen-only session keeps voice disabled")
   } else await until(() => audio && peak > 80, "non-silent PCM")
+  if (sync) await page.getByText("Skydive is listening", { exact: true }).waitFor()
+  else assert.equal(await button("Stop listening").count(), 0)
+  if (evidence) await page.screenshot({ path: evidence + "/phone-voice.png" })
   await button("Camera").click()
   await until(() => photos > 1, "phone camera")
+  // Rotate in the same active tab. The screen should fit again and the phone
+  // controls must stay reachable even with a short browser viewport.
+  const checkControls = async (full = false) => {
+    const names = [silent ? "Unmute" : "Mute", "Camera", "Flip camera", "Zoom in"]
+    if (sync) names.push("Stop listening")
+    if (full) names.push("Exit full screen")
+    else names.push("Help", "Close", "Screen 1", "Screen 2", "Expand screen")
+    for (const name of names) {
+      const reachable = await button(name).evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const target = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+        return (
+          box.width > 0 &&
+          box.height > 0 &&
+          box.left >= 0 &&
+          box.top >= 0 &&
+          box.right <= innerWidth + 1 &&
+          box.bottom <= innerHeight + 1 &&
+          el.contains(target)
+        )
+      })
+      assert(reachable, name + " is off screen or blocked at " + JSON.stringify(page.viewportSize()))
+    }
+  }
+  await button("Zoom in").click()
+  for (const [width, height] of [
+    [852, 393],
+    [667, 278],
+    [568, 320],
+    [932, 430],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await button("Zoom in").waitFor()
+    await checkControls()
+    if (evidence && width === 852) await page.screenshot({ path: evidence + "/phone-horizontal.png" })
+    const frame = await page.locator(".viewport").boundingBox()
+    assert(frame.height >= height - 1 && frame.width >= width * 0.7)
+  }
+  await button("Screen 2").click()
+  await seeDisplay(true)
+  await button("Expand screen").click()
+  await checkControls(true)
+  if (evidence) await page.screenshot({ path: evidence + "/phone-fullcamera.png" })
+  await page.setViewportSize({ width: 320, height: 600 })
+  await checkControls(true)
+  await page.setViewportSize({ width: 393, height: 852 })
+  await checkControls(true)
+  await button("Exit full screen").click()
+  await checkControls()
+  assert.equal(await button("Screen 2").getAttribute("aria-pressed"), "true")
+  assert.equal(invitations, 1)
+  assert.equal(await button("Camera").getAttribute("aria-pressed"), "true")
+  await button("Screen 1").click()
+  await seeDisplay(false)
+  console.log(
+    "PASS portrait, landscape and expanded controls with camera, same connection and selected screen",
+  )
+  if (evidence) await page.screenshot({ path: evidence + "/phone-camera.png" })
+  if (sync) {
+    const before = photos
+    await button("Stop listening").click()
+    await until(() => !audio && stopCount === 1, "stop cuts off audio")
+    await page.getByText("Stopping mic…", { exact: true }).waitFor()
+    assert(await button("Unmute").isDisabled())
+    if (evidence) await page.screenshot({ path: evidence + "/phone-stopping.png" })
+    await page.getByText("Skydive mic off", { exact: true }).waitFor()
+    await until(() => photos > before + 1, "stop kept camera")
+    assert.equal(await button("Camera").getAttribute("aria-pressed"), "true")
+    assert.equal(await button("Screen 1").getAttribute("aria-pressed"), "true")
+    if (evidence) await page.screenshot({ path: evidence + "/phone-stopped.png" })
+    cannotVerify = true
+    await button("Stop listening").click()
+    await until(() => stopCount === 2, "retry while muted")
+    await page.getByText("Phone muted · Check Skydive", { exact: true }).waitFor()
+    assert(!audio)
+    if (evidence) await page.screenshot({ path: evidence + "/phone-check.png" })
+    cannotVerify = false
+    if (process.env.STOP_TIMEOUT) {
+      noResponse = true
+      await button("Stop listening").click()
+      await page.getByText("Stopping mic…", { exact: true }).waitFor()
+      await page.getByText("Phone muted · Check Skydive", { exact: true }).waitFor()
+      noResponse = false
+    }
+    await button("Stop listening").click()
+    await page.getByText("Skydive mic off", { exact: true }).waitFor()
+    assert(!audio)
+    await button("Unmute").click()
+    await until(() => audio, "unmute after retry")
+    console.log("PASS verified stop, retry without unmute, stale reply ignored, camera and screen retained")
+  }
   await button("Flip camera").click()
   const count = photos
   await until(() => photos > count + 1, "camera flip")
@@ -170,6 +308,15 @@ try {
   await until(() => hidden, "camera off")
   if (!silent) await button("Mute").click()
   await until(() => !audio, "mic off")
+  if (sync) {
+    await page.getByText("Skydive mic off", { exact: true }).waitFor()
+    await button("Stop listening").click()
+    await page.getByText("Stopping mic…", { exact: true }).waitFor()
+    await page.getByText("Skydive mic off", { exact: true }).waitFor()
+    assert(!audio)
+    console.log("PASS stop after ordinary Mute cannot re-enable voice")
+  }
+  if (evidence) await page.screenshot({ path: evidence + "/phone-muted.png" })
   console.log(
     "PASS display selection, zoom, camera frames, flip and hide",
     silent ? "screen only" : "with audio and mute",
@@ -207,8 +354,24 @@ try {
   }
   if (moveToTURN) assert.equal(paths[1], "turn")
   if (forced) assert.deepEqual(paths, handoff ? ["turn", "turn"] : ["turn"])
+  if (process.env.LAG) {
+    // An explicit Close must reach the Mac before either channel is torn down.
+    await page.evaluate(() => {
+      const send = RTCDataChannel.prototype.send
+      RTCDataChannel.prototype.send = function (data) {
+        if (data === "bye") {
+          setTimeout(() => {
+            if (this.readyState === "open") send.call(this, data)
+          }, 350)
+          return
+        }
+        return send.call(this, data)
+      }
+    })
+  }
   await button("Close").click()
   await until(() => ended, "session end")
+  if (process.env.LAG) console.log("PASS delayed Close ended the Mac session")
   await page.goto(scan)
   await page.getByText("Session closed").waitFor()
   console.log("PASS disconnect and replay rejection")

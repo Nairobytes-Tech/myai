@@ -13,7 +13,11 @@ app="$tmp/Pocketdive.app"
 c="$app/Contents"
 mkdir -p "$c"/{MacOS,Helpers,Resources} "$tmp/Pocketdive.iconset"
 cp Info.plist "$c/"
+# Preserve the signed component package. The app displays its original terms
+# before an optional, user-initiated installation on first use.
+pkgutil --expand "$driver" "$tmp/vendor"
 cp "$driver" "$c/Resources/BlackHole2ch.pkg"
+cp "$tmp/vendor/Resources/LICENSE" "$c/Resources/MicrophoneLicense.txt"
 cp ../Web/public/sky.webp "$c/Resources/"
 cp ../ThirdParty.txt "$c/Resources/"
 cp Icon.swift.txt "$tmp/icon.swift"
@@ -28,21 +32,10 @@ codesign --verify --deep --strict "$app"
 # The archive preserves the signature from the clean temporary build.
 ditto -c -k --keepParent --norsrc "$app" "$out/Pocketdive-Mac.zip"
 ditto "$app" "$out/Pocketdive.app"
-# Keep the verified vendor payload, scripts, receipt and license intact.
-# This is a local development installer. Distribution requires signing and review.
-pkgutil --expand "$driver" "$tmp/vendor"
-mkdir -p "$tmp/resources"
-cp "$tmp/vendor/Resources/LICENSE" "$tmp/resources/"
-cp welcome.html "$tmp/resources/"
-pkgutil --flatten "$tmp/vendor/BlackHole.pkg" "$tmp/BlackHole.pkg"
-pkgbuild --component "$app" --install-location /Applications \
-  --identifier local.pocketdive.mac.installer --version 0.4.0 "$tmp/App.pkg"
-productbuild --distribution Distribution.xml --resources "$tmp/resources" \
-  --package-path "$tmp" "$out/Pocketdive-Installer.pkg"
-pkgutil --expand "$out/Pocketdive-Installer.pkg" "$tmp/check"
-for part in Payload Scripts Bom PackageInfo; do
-  diff -r "$tmp/vendor/BlackHole.pkg/$part" "$tmp/check/BlackHole.pkg/$part"
-done
-cmp "$tmp/vendor/Resources/LICENSE" "$tmp/check/Resources/LICENSE"
-grep -q 'onConclusion="RequireRestart"' "$tmp/check/Distribution"
-echo "Verified Pocketdive and bundled phone microphone driver"
+# Validate the exact download after extraction, including the bundled license.
+ditto -x -k "$out/Pocketdive-Mac.zip" "$tmp/check"
+restored="$tmp/check/Pocketdive.app"
+codesign --verify --deep --strict "$restored"
+cmp "$driver" "$restored/Contents/Resources/BlackHole2ch.pkg"
+cmp "$tmp/vendor/Resources/LICENSE" "$restored/Contents/Resources/MicrophoneLicense.txt"
+echo "Verified the Pocketdive app archive and included microphone component"

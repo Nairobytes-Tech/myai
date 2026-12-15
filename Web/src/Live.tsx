@@ -4,6 +4,7 @@ import {
   Camera,
   CameraOff,
   CircleHelp,
+  CircleStop,
   Maximize,
   Minimize,
   FlipHorizontal,
@@ -161,12 +162,6 @@ export function Mac(props: LiveProps) {
             <span>
               <i className="dot" />
               Phone connected
-              {s.network && (
-                <small>
-                  {s.network}
-                  {s.delay > 0 ? " · " + s.delay + " ms" : ""}
-                </small>
-              )}
             </span>
             <button title="Connection details" onClick={() => show("privacy")}>
               <LockKeyhole size={15} />
@@ -281,6 +276,17 @@ function View({ item, link }: { item: Screen; link: LiveProps["link"] }) {
   const lastTap = useRef(0)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const start = useRef({ x: 0, y: 0, at: 0, dist: 0, scale: 1, moved: false, ox: 0, oy: 0 })
+  useEffect(() => {
+    const orientation = window.matchMedia("(orientation: landscape)")
+    const fit = () => {
+      pointers.current.clear()
+      lastTap.current = 0
+      zoom(1)
+      move({ x: 0, y: 0 })
+    }
+    orientation.addEventListener("change", fit)
+    return () => orientation.removeEventListener("change", fit)
+  }, [])
   const dist = () => {
     const [a, b] = [...pointers.current.values()]
     return Math.hypot(a.x - b.x, a.y - b.y)
@@ -363,7 +369,7 @@ function View({ item, link }: { item: Screen; link: LiveProps["link"] }) {
         </button>
         <button
           className="glass"
-          aria-label="Expand screen"
+          aria-label={full ? "Exit full screen" : "Expand screen"}
           onClick={() => {
             toggle(!full)
             zoom(1)
@@ -390,14 +396,35 @@ export function Phone(props: LiveProps) {
     window.addEventListener("keydown", key)
     return () => window.removeEventListener("keydown", key)
   }, [link])
+  const canStop = s.listening !== "off" && s.listening !== "idle"
+  const stopping = s.listening === "stopping"
+  const status =
+    s.listening === "unknown"
+      ? s.microphone
+        ? "Check Skydive on Mac"
+        : "Phone muted · Check Skydive"
+      : stopping
+        ? "Stopping mic…"
+        : s.listening === "stopped"
+          ? "Skydive mic off"
+          : s.listening === "starting"
+            ? "Starting Skydive…"
+            : s.listening === "listening"
+              ? "Skydive is listening"
+              : s.microphone
+                ? s.route
+                  ? "Microphone on"
+                  : "Mic on · Set up voice on Mac"
+                : s.route
+                  ? "Talk to Skydive"
+                  : "Set up voice on Mac"
   const item = s.screen.find((s) => s.mid === mid) || s.screen[0]
   return (
     <main className="phone">
       <header>
         <div className="phoneBrand">
           <Laptop size={22} />
-          My Mac <i className="dot" />
-          <small>{link.pocket ? s.network : s.code.slice(0, 3) + " " + s.code.slice(3)}</small>
+          Connected to Mac <i className="dot" />
         </div>
         <nav>
           <button className="icon" aria-label="Help" onClick={() => show("guide")}>
@@ -411,9 +438,14 @@ export function Phone(props: LiveProps) {
       </header>
       <Warning {...props} />
       {s.screen.length > 1 && (
-        <div className="tabs">
+        <div className="tabs" role="group" aria-label="Mac screens">
           {s.screen.map((scr) => (
-            <button key={scr.mid} className={scr === item ? "active" : ""} onClick={() => select(scr.mid)}>
+            <button
+              key={scr.mid}
+              aria-pressed={scr === item}
+              className={scr === item ? "active" : ""}
+              onClick={() => select(scr.mid)}
+            >
               <Monitor size={16} />
               {scr.label}
             </button>
@@ -448,25 +480,39 @@ export function Phone(props: LiveProps) {
       </div>
       <section className="console">
         <button className="voiceStatus" onClick={() => show("audio")}>
-          {s.route ? <Mic size={16} /> : <CircleHelp size={16} />}
-          {link.pocket
-            ? s.microphone
-              ? "Microphone on"
-              : s.route || "Set up voice on Mac"
-            : s.route || (s.microphone ? "Mic on · Set up Skydive on Mac" : "Set up voice on your Mac")}
+          {!s.route ? (
+            <CircleHelp size={16} />
+          ) : canStop && !s.microphone ? (
+            <MicOff size={16} />
+          ) : (
+            <Mic size={16} />
+          )}
+          <span role="status">{status}</span>
           {s.microphone && <Meter track={s.microphone} />}
         </button>
-        <div className="toolbar">
+        <div className={"toolbar" + (canStop ? " withStop" : "")}>
           <button
             className={"talk" + (s.microphone ? " active" : "")}
             aria-label={s.microphone ? "Mute" : "Unmute"}
             aria-pressed={!!s.microphone}
-            disabled={!!s.busy}
+            disabled={stopping || (!!s.busy && !(canStop && s.microphone))}
             onClick={() => link.toggle("microphone")}
           >
             {s.microphone ? <Mic /> : <MicOff />}
             {s.microphone ? "Mute" : "Unmute"}
           </button>
+          {canStop && (
+            <button
+              className="stopListening"
+              aria-label="Stop listening"
+              title="Stop listening"
+              disabled={stopping || s.busy === "microphone"}
+              onClick={link.stopListening}
+            >
+              <CircleStop />
+              {stopping ? "Stopping…" : "Stop listening"}
+            </button>
+          )}
           <button
             className={s.camera ? "active" : ""}
             aria-label="Camera"

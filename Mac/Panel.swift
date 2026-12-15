@@ -9,8 +9,27 @@ struct Panel: View {
   @ObservedObject var m: Model
   @State private var pair = false
   @State private var settings = false
+  @State private var advanced = false
+  @State private var terms = false
+  @State private var accessHelp = false
 
   var body: some View {
+    ViewThatFits(in: .vertical) {
+      menu.fixedSize(horizontal: false, vertical: true)
+      ScrollView { menu }.frame(height: m.menuHeight)
+    }.frame(width: 358).frame(maxHeight: m.menuHeight)
+      .fixedSize(horizontal: false, vertical: true).background(ink)
+      .onDisappear { pair = false; settings = false; advanced = false; terms = false; accessHelp = false }
+      .onChange(of: m.running) { _, _ in pair = false }
+      .task {
+        while !Task.isCancelled && !m.testMode {
+          do { try await Task.sleep(for: .seconds(1)) } catch { return }
+          if !settings && !m.ended && !m.readyForQR { m.checkSetup() }
+        }
+      }
+  }
+
+  private var menu: some View {
     VStack(alignment: .leading, spacing: 0) {
       ZStack(alignment: .leading) {
         Color.blue
@@ -23,7 +42,9 @@ struct Panel: View {
       }.frame(width: 358, height: 150).clipped()
 
       VStack(alignment: .leading, spacing: 14) {
-        if settings {
+        if advanced {
+          advancedSettings
+        } else if settings {
           preferences
         } else if m.running || m.privateMode {
           privateViewer
@@ -44,58 +65,89 @@ struct Panel: View {
         Divider()
         HStack {
           Button {
+            if advanced { advanced = false; return }
+            m.cancelPermissionWait()
             if !settings && m.pocket && !m.connected { m.stop() }
             settings.toggle()
             if !settings { m.opened() }
           } label: {
             Label(settings ? "Back" : "Settings", systemImage: settings ? "chevron.left" : "gearshape")
-          }.buttonStyle(.plain).foregroundStyle(blue)
+          }.buttonStyle(.plain).foregroundStyle(blue).disabled(m.installingMic)
           Spacer()
           Button("Quit Pocketdive") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
         }
       }.padding(19)
     }.frame(width: 358).background(ink).foregroundStyle(.white).preferredColorScheme(.dark)
       .toggleStyle(.switch).controlSize(.small).tint(blue)
-      .onDisappear { pair = false; settings = false }
-      .onChange(of: m.running) { _, _ in pair = false }
   }
 
   @ViewBuilder private var setup: some View {
-    if !m.skydiveOK && !m.viewOnly {
+    if m.installingMic {
+      HStack(spacing: 10) {
+        ProgressView().controlSize(.small)
+        Text("Setting up your microphone…").font(.headline)
+      }
+    } else if !m.skydiveOK && !m.viewOnly {
       heading("Open Skydive", "waveform")
-      detail("In ChatGPT on this Mac, select Skydive in the sidebar and finish setup. Then reopen this menu.")
-      action("Set up Skydive", "arrow.up.right") { m.openSkydiveSetup() }
+      detail("Select Skydive in the ChatGPT sidebar on this Mac.")
+      action("Open ChatGPT", "arrow.up.right") { m.openSkydiveSetup() }
     } else if !m.screenOK {
       heading("Show your Mac on your phone", "display")
-      detail("Allow Screen Recording for Pocketdive. You’ll be able to switch between all your displays on your phone.")
-      action("Allow screen access", "display") { m.permissions(false) }
-      detail("Reopen Pocketdive if macOS asks you to quit.")
+      detail("Allow Screen Recording to see all your displays.")
+      action("Allow screen access", "display") { m.permissions(false, fromSetup: true) }
     } else if m.needsRestart {
-      heading("Restart to finish setup", "arrow.clockwise")
-      detail("Save your work and restart this Mac to finish setting up the phone microphone.")
+      heading("Restart to enable voice", "arrow.clockwise")
+      detail("Your microphone is installed. Restart your Mac when you’re ready.")
     } else if !m.driver {
-      heading("Finish voice setup", "mic")
-      detail("The phone microphone needs one more component. It’s included with Pocketdive. Save your work before restarting.")
-      action("Finish voice setup", "mic") { m.installDriver() }
+      microphoneConsent
     } else if !m.accessOK && m.autoListen {
       heading("Talk to Skydive", "waveform")
-      detail("Allow Accessibility so Pocketdive can start and mute Skydive when you use your phone mic. macOS grants broad access to this Mac.")
-      action("Allow Accessibility", "accessibility") { m.permissions(true) }
+      detail("Accessibility lets Pocketdive control Skydive’s mic. It grants broad access to your Mac.")
+      action("Allow Accessibility", "accessibility") { m.permissions(true, fromSetup: true) }
+      Button(accessHelp ? "Hide help" : "Already allowed?") { accessHelp.toggle() }
+        .buttonStyle(.plain).foregroundStyle(blue)
+      if accessHelp {
+        detail("In Accessibility, remove Pocketdive with −. Click + and add this copy again, then turn it on.")
+        Button("Show this copy in Finder") {
+          NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        }
+      }
     } else {
       action("Show pairing code", "qrcode") { m.opened() }
     }
-    if m.screenOK && !m.readyForQR {
-      Button("Continue with screen and camera") { m.startPocket(screenOnly: true) }
+    if m.screenOK && !m.readyForQR && !m.installingMic {
+      Button("Continue without voice") { m.startPocket(screenOnly: true) }
         .buttonStyle(.plain).foregroundStyle(blue).frame(maxWidth: .infinity)
+    }
+  }
+
+  @ViewBuilder private var microphoneConsent: some View {
+    heading("Use your iPhone mic", "mic")
+    if let text = MicrophoneSetup.license, MicrophoneSetup.validBundle {
+      detail("The included audio driver needs admin approval and a Mac restart.")
+      Button { terms.toggle() } label: {
+        Label(terms ? "Hide license" : "View license", systemImage: terms ? "chevron.up" : "chevron.down")
+          .font(.system(size: 13, weight: .medium))
+      }.buttonStyle(.plain).foregroundStyle(blue)
+      if terms {
+        ScrollView {
+          Text(text).textSelection(.enabled).font(.system(size: 12))
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+        }.frame(height: 150).background(.white.opacity(0.07), in: .rect(cornerRadius: 10))
+      }
+      if m.installFailed { detail("Couldn’t install the microphone. Try again or continue without voice.") }
+      action("Agree & Install", "mic") { m.installDriver() }
+    } else {
+      detail("The microphone component couldn’t be verified. Get a fresh copy of Pocketdive.")
     }
   }
 
   private var pairing: some View {
     VStack(spacing: 11) {
-      Text(m.pairing ? "Connecting…" : "Scan with your iPhone").font(.system(size: 18, weight: .semibold))
+      Text(m.pairing ? "Connecting…" : "Scan with your iPhone camera").font(.system(size: 18, weight: .semibold))
       if let qr = m.qr {
         code(qr)
-        detail("Open the link in Safari. Anyone who scans this code can see your displays. Keep it private.")
+        detail("Tap the link that appears in Camera. Keep this code private. Anyone who scans it can see your screens.")
         Button { m.startPocket() } label: {
           Label("New code", systemImage: "arrow.clockwise")
         }.buttonStyle(.plain).foregroundStyle(blue)
@@ -110,7 +162,7 @@ struct Panel: View {
     VStack(alignment: .leading, spacing: 14) {
       heading(m.recovering ? "Reconnecting…" : m.connected ? "iPhone connected" : "Connecting…", "iphone.gen3")
       if m.recovering {
-        detail("Your screen, microphone and camera are paused. Keep Safari open on your iPhone to reconnect within two minutes.")
+        detail("Sharing is paused. Keep the page open on your iPhone. We’ll try to reconnect for two minutes.")
       } else if m.pocket {
         detail(m.offeredDisplays == 1 ? "Your Mac display is visible on your phone." :
           m.offeredDisplays == 2 ? "Both displays are available on your phone." :
@@ -143,21 +195,58 @@ struct Panel: View {
 
   @ViewBuilder private var preferences: some View {
     heading("Settings", "gearshape")
-    setting("Switch microphone on Talk", $m.automatic)
-    setting("Start Skydive on Talk", $m.autoListen)
-    setting("Reopen at login", Binding(get: { m.login }, set: { m.setLogin($0) }))
+    setting("Open at login", "Start Pocketdive when you sign in to this Mac.",
+      Binding(get: { m.login }, set: { m.setLogin($0) }))
     if m.viewOnly && m.child == nil {
-      Button("Set up voice") { m.viewOnly = false; settings = false; m.opened() }
+      action("Set up voice", "mic") { m.viewOnly = false; settings = false; m.opened() }
     }
+    if !m.notice.isEmpty { detail(m.notice) }
     Divider()
-    Button("Screen Recording…") { m.permissions(false) }
-    Button("Accessibility…") { m.permissions(true) }
-    Button("Open Skydive  ⌃Space") { m.shortcut(false) }
-    Button("Toggle Skydive voice  ⌃⌥Space") { m.shortcut(true) }
+    Text("Mac permissions").font(.headline)
+    permission("Screen Recording", "display", m.screenOK) { m.permissions(false) }
+    permission("Accessibility", "accessibility", m.accessOK) { m.permissions(true) }
+    Divider()
+    Button { advanced = true } label: {
+      HStack {
+        Label("Advanced", systemImage: "slider.horizontal.3")
+        Spacer()
+        Image(systemName: "chevron.right")
+      }.font(.system(size: 13, weight: .medium)).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+
+  private func permission(_ title: String, _ symbol: String, _ granted: Bool,
+                          _ open: @escaping () -> Void) -> some View {
+    Button(action: open) {
+      HStack {
+        Label(title, systemImage: symbol)
+        Spacer()
+        Text(granted ? "Allowed" : "Set up").foregroundStyle(granted ? Color.mint : blue)
+        Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
+      }.font(.system(size: 13)).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+
+  @ViewBuilder private var advancedSettings: some View {
+    heading("Advanced", "slider.horizontal.3")
+    setting("Use iPhone as Mac mic",
+      "Unmute to switch your Mac’s input to your phone. Mute to switch it back.", $m.automatic)
+      .disabled(m.voice)
+    setting("Sync Skydive’s mic",
+      "Unmute on your phone to start listening in Skydive. Mute to stop.", $m.autoListen)
+      .disabled(m.voice || (m.pocket && m.connected))
+    if m.pocket && m.connected { detail("Change Skydive sync after this session.") }
+    else if m.voice { detail("Mute your phone before changing voice settings.") }
+    Divider()
+    HStack {
+      Button("Open Skydive  ⌃Space") { m.shortcut(false) }
+      Button("Toggle voice  ⌃⌥Space") { m.shortcut(true) }
+    }
     if !m.browser && !m.connected && !m.running {
       Divider()
-      Button("Use web pairing on this Mac") { m.openPocketdive() }
-      Button("Use the private iPhone app") { m.privateSharing(true); settings = false }
+      Text("Other ways to connect").font(.headline)
+      Button("Pair from a browser on this Mac") { m.openPocketdive() }
+      Button("Use the private iPhone app") { m.privateSharing(true); settings = false; advanced = false }
     }
   }
 
@@ -180,7 +269,7 @@ struct Panel: View {
       if m.running {
         action("Pair iPhone app", "qrcode") { pair = true }.disabled(m.qr == nil)
       } else {
-        action("Back to Safari pairing", "safari") { m.privateSharing(false) }
+        action("Back to browser pairing", "qrcode.viewfinder") { m.privateSharing(false) }
       }
     }
   }
@@ -197,11 +286,13 @@ struct Panel: View {
     Text(text).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.76))
       .fixedSize(horizontal: false, vertical: true)
   }
-  private func setting(_ title: String, _ value: Binding<Bool>) -> some View {
-    HStack {
-      Text(title)
-      Spacer()
-      Toggle(title, isOn: value).labelsHidden().accessibilityLabel(title)
+  private func setting(_ title: String, _ explanation: String, _ value: Binding<Bool>) -> some View {
+    HStack(alignment: .top, spacing: 14) {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(.system(size: 14, weight: .semibold))
+        detail(explanation)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+      Toggle(title, isOn: value).labelsHidden().accessibilityLabel(title).accessibilityHint(explanation)
     }
   }
   func action(_ title: String, _ icon: String, _ perform: @escaping () -> Void) -> some View {

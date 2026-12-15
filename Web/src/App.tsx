@@ -53,6 +53,16 @@ export function Brand() {
     </div>
   )
 }
+function ProjectLink() {
+  return (
+    <div className="project">
+      <span>Free to use. Open source soon.</span>
+      <a href="https://github.com/akhchandan/Pocketdive" target="_blank" rel="noopener noreferrer">
+        GitHub (private) <ArrowUpRight size={15} />
+      </a>
+    </div>
+  )
+}
 const info: Record<Panel, { title: string; icon: typeof Camera }> = {
   guide: { title: "How it works", icon: ScanLine },
 
@@ -90,8 +100,8 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
           <>
             <ol className="steps">
               <li>
-                <strong>Look around.</strong> Switch displays at the top. Pinch to zoom, drag to pan or
-                double-tap to fill the screen. Gestures stay on your phone.
+                <strong>Turn your phone sideways</strong> for a wider view. Tap a screen to switch displays.
+                Pinch to zoom or drag to look around. Your gestures stay on your phone.
               </li>
               <li>
                 <strong>Tap Unmute to talk.</strong> Wait for Skydive to say Listening. Tap Mute when you’re
@@ -124,7 +134,9 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
               Skydive in the ChatGPT sidebar if it isn’t running.
             </p>
             <p className="tip">
-              Tap Mute when you’re done. Other Mac apps using the microphone could hear you too.
+              Mute turns off your phone mic. With mic sync on, it also asks Skydive to stop. Tap Stop
+              listening to try again, even while muted. Look for “Skydive mic off.” Other Mac apps using the
+              microphone could hear you while you talk.
             </p>
           </>
         )}
@@ -132,12 +144,12 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
           <>
             <ol className="steps">
               <li>
-                <strong>Scan the code on your Mac.</strong> Use your phone’s camera and open the link in
-                Safari or Chrome. Match the six digits on both devices, then approve on the Mac.
+                <strong>Scan the code on your Mac.</strong> Point your phone’s camera at the code and tap the
+                link. Check that the numbers match, then approve on your Mac.
               </li>
               <li>
                 <strong>Choose what to share.</strong> Add each display, window or tab separately. Keep the
-                Mac awake and both tabs open. You can connect across networks when they allow WebRTC.
+                Mac awake and both tabs open.
               </li>
               <li>
                 <strong>Show Skydive what you see.</strong> Turn on your phone camera and keep the video
@@ -158,7 +170,7 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
         )}
         {!native && panel === "audio" && (
           <>
-            <p>Install Pocketdive once on your Mac. Your phone only needs Safari.</p>
+            <p>Install Pocketdive once on your Mac. Use your phone’s browser to connect.</p>
             <ol className="steps">
               <li>
                 Open Pocketdive on the Mac and follow the setup prompts. Open Skydive in ChatGPT and leave it
@@ -195,10 +207,9 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
                 : "Each browser code expires after five minutes. Compare the numbers on both devices before approving. Keep the code private."}
             </p>
             <p>
-              WebRTC encrypts video and audio between your devices. Pocketdive doesn’t record them. Vercel
-              temporarily holds encrypted pairing messages. On deployments with TURN, Cloudflare can forward
-              encrypted traffic. Hosting and network providers, including Google and Cloudflare STUN servers,
-              may see IP addresses.
+              Your screens, voice and camera are encrypted between devices. Pocketdive doesn’t record them.
+              Vercel briefly stores encrypted pairing messages. Cloudflare may carry the encrypted call.
+              Network providers including Google and Cloudflare may see your IP address.
             </p>
             <p>
               Pinching and dragging only change the view on your phone. Skydive can act on what it hears and
@@ -236,7 +247,7 @@ function QR({ s, restart }: { s: State; restart: () => void }) {
       )}
       <div className="qrtext">
         <h2>Scan to connect</h2>
-        <p>Point your phone’s camera at the QR code to pair with this Mac.</p>
+        <p>Scan with your phone’s camera and tap the link.</p>
         <div className="qrtools">
           <button className="refresh" title="New QR code" aria-label="New QR code" onClick={restart}>
             <RefreshCw size={15} />
@@ -336,6 +347,7 @@ export default function App() {
           <section className="hero">
             {setup ? (
               <div className="intro">
+                <ProjectLink />
                 <h1>
                   Skydive in
                   <br />
@@ -357,24 +369,10 @@ export default function App() {
                 </div>
                 <h2>Start on your Mac</h2>
                 <p>
-                  Open Pocketdive in your Mac’s menu bar and scan its code with your iPhone camera. You can
-                  also pair in a browser at <strong>{location.host}</strong>.
+                  Click Pocketdive in your Mac’s menu bar. Scan the code with your phone’s camera and tap the
+                  link.
                 </p>
-                <button
-                  className="primary big"
-                  onClick={async (e) => {
-                    const btn = e.currentTarget
-                    try {
-                      await navigator.clipboard.writeText(location.origin)
-                      btn.textContent = "Copied"
-                    } catch {
-                      btn.textContent = location.host
-                    }
-                  }}
-                >
-                  <Copy size={18} />
-                  Copy site address
-                </button>
+                <ProjectLink />
                 <button className="minor" onClick={() => setGuest(false)}>
                   I’m on my computer
                 </button>
@@ -405,7 +403,7 @@ export default function App() {
                 <h2>{s.phase === "reconnecting" ? "Reconnecting…" : "Connecting…"}</h2>
                 <p>
                   {s.phase === "reconnecting"
-                    ? "Keep Safari open. Your microphone and camera are off while we reconnect to your Mac."
+                    ? "Keep this page open. Your mic and camera are off while we reconnect."
                     : native
                       ? "Keep the Pocketdive menu open on your Mac."
                       : "Keep both devices on this page."}
