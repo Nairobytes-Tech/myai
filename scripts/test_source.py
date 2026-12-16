@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
+import hashlib
 import subprocess
 import tempfile
 import unittest
@@ -64,6 +65,32 @@ class SourceTests(unittest.TestCase):
         for name in files:
             with self.subTest(name=name), self.assertRaises((ValueError, KeyError)):
                 source.check_license({**files, name: b"" if name.endswith(".txt") else b"{}"})
+
+    def test_web_stage_only_serves_matching_source(self):
+        files = {
+            "Web/index.html": b"app",
+            "Web/public/license.txt": b"terms",
+            "SECURITY.md": b"contact",
+            "Mac/build.sh": b"build script",
+        }
+        modes = {name: 0o100644 for name in files}
+        modes["Mac/build.sh"] = 0o100755
+        with tempfile.TemporaryDirectory() as folder:
+            stage = Path(folder) / "stage"
+            source.stage_web(stage, files, modes)
+            self.assertEqual([p.name for p in stage.iterdir()], ["Web"])
+            self.assertEqual((stage / "Web/index.html").read_bytes(), b"app")
+            public = stage / "Web/public/source"
+            self.assertEqual((public / "security.txt").read_bytes(), b"contact")
+            archive = public / "Pocketdive-source.zip"
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            self.assertEqual((public / "SHA256SUMS.txt").read_text(), f"{digest}  {archive.name}\n")
+            with zipfile.ZipFile(archive) as zipped:
+                self.assertEqual(sorted(zipped.namelist()), sorted("Pocketdive/" + n for n in files))
+                for name, data in files.items():
+                    self.assertEqual(zipped.read("Pocketdive/" + name), data)
+            with self.assertRaises(FileExistsError):
+                source.stage_web(stage, files, modes)
 
     def test_only_committed_files_and_modes_survive(self):
         with tempfile.TemporaryDirectory() as folder:
