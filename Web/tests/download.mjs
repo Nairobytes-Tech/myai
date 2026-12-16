@@ -39,6 +39,11 @@ async function check(browserType, hasDownload) {
     const checkSource = async (tab) => {
       const project = tab.locator(".project")
       assert.match(await project.innerText(), /Free and open source\./)
+      const github = project.getByRole("link", { name: "GitHub", exact: true })
+      assert(await github.isVisible())
+      assert.equal(await github.getAttribute("href"), "https://github.com/Samraaj/Pocketdive")
+      assert.equal(await github.getAttribute("target"), "_blank")
+      assert.equal(await github.getAttribute("rel"), "noopener noreferrer")
       const source = project.getByRole("link", { name: "Source code" })
       assert(await source.isVisible())
       assert(await source.evaluate((link) => link.hasAttribute("download")))

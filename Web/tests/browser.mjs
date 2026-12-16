@@ -223,16 +223,13 @@ try {
   await mac.locator(".qrbox img").waitFor()
   const project = mac.locator(".project")
   assert.match(await project.innerText(), /Free and open source\./)
+  const gitHub = project.getByRole("link", { name: "GitHub", exact: true })
+  assert.equal(await gitHub.getAttribute("href"), "https://github.com/Samraaj/Pocketdive")
+  const source = project.getByRole("link", { name: "Source code", exact: true })
   if (await mac.getByRole("link", { name: "Download for Mac" }).count()) {
-    assert.match(
-      await project.locator("a").getAttribute("href"),
-      /^\/downloads\/Pocketdive-\d+\.\d+\.\d+-source\.zip$/,
-    )
+    assert.match(await source.getAttribute("href"), /^\/downloads\/Pocketdive-\d+\.\d+\.\d+-source\.zip$/)
   } else {
-    assert.equal(
-      await project.locator("a").getAttribute("href"),
-      "https://pocketdive.ai/source/Pocketdive-source.zip",
-    )
+    assert.equal(await source.getAttribute("href"), "https://pocketdive.ai/source/Pocketdive-source.zip")
   }
   await mac.evaluate(() => document.fonts.ready)
   const png = PNG.sync.read(

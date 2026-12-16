@@ -64,7 +64,7 @@ Run `npm run test:download` after installing the Playwright browsers. The test b
 
 The production build includes [Pocketdive’s license](public/license.txt) and [third-party notices](public/third-party.txt). Regenerate both from the repository root with `python3 scripts/notices.py` after installing locked dependencies.
 
-The **Source code** link points to the complete source ZIP on pocketdive.ai. To update that site, [stage the web app and source together](../RELEASING.md#stage-a-website-with-public-source). The staging command creates `public/source` outside Git. Do not deploy an ordinary checkout over the source download.
+The **GitHub** link opens [Samraaj/Pocketdive](https://github.com/Samraaj/Pocketdive) in a separate tab. The **Source code** link points to the complete source ZIP on pocketdive.ai. To update that site, [stage the web app and source together](../RELEASING.md#stage-a-website-with-public-source). The staging command creates `public/source` outside Git. Do not deploy an ordinary checkout over the source download.
 
 The **Download for Mac** button appears only in a signed staging tree with `Web/downloads`, two matching ZIPs and checksums. Keep that directory outside the Git checkout. The Vite build verifies that the files match the checksum list. It does not verify Apple signatures. Use only the output of the signed packaging command.
 

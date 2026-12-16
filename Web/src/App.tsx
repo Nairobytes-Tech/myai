@@ -71,6 +71,9 @@ function ProjectLink() {
   return (
     <div className="project">
       <span>Free and open source.</span>
+      <a href="https://github.com/Samraaj/Pocketdive" target="_blank" rel="noopener noreferrer">
+        GitHub <ArrowUpRight size={15} />
+      </a>
       <a href={sourceURL} download>
         Source code <Download size={15} />
       </a>
