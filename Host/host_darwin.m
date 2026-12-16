@@ -53,6 +53,10 @@ static VoiceBuffer voice;
 static os_unfair_lock voiceLock = OS_UNFAIR_LOCK_INIT;
 static atomic_bool stopping, failed;
 static atomic_uint_fast64_t lastRender;
+// -1 means the output callback has not consumed a network sample in this
+// interval. Zero is real, silent input. Do not count underrun padding.
+static atomic_int renderPeak;
+int takeRenderPeak(void) { return atomic_exchange(&renderPeak, -1); }
 
 // Core Audio clocks playback. Never allocate, wait for packets, or take a
 // blocking lock on its callback thread. An empty slot plays silence and is
@@ -60,15 +64,27 @@ static atomic_uint_fast64_t lastRender;
 static void refill(void *ctx, AudioQueueRef q, AudioQueueBufferRef b) {
     if (atomic_load(&stopping)) return;
     atomic_store(&lastRender, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    size_t bytes = 0;
     if (os_unfair_lock_trylock(&voiceLock)) {
-        voiceRead(&voice, b->mAudioData);
+        bytes = voiceRead(&voice, b->mAudioData);
         os_unfair_lock_unlock(&voiceLock);
     } else {
         memset(b->mAudioData, 0, voiceFrame);
     }
     b->mAudioDataByteSize = voiceFrame;
-    if (!atomic_load(&stopping) && AudioQueueEnqueueBuffer(q, b, 0, NULL))
+    int peak = -1;
+    const int16_t *samples = b->mAudioData;
+    for (size_t i = 0; i < bytes / 2; i++) {
+        int level = abs((int)samples[i]);
+        if (level > peak) peak = level;
+    }
+    if (atomic_load(&stopping)) return;
+    if (AudioQueueEnqueueBuffer(q, b, 0, NULL)) {
         atomic_store(&failed, true);
+        return;
+    }
+    int previous = atomic_load(&renderPeak);
+    while (previous < peak && !atomic_compare_exchange_weak(&renderPeak, &previous, peak)) {}
 }
 
 void silence(void) {
@@ -108,6 +124,7 @@ static int startOutput(void) {
         AudioQueueSetProperty(queue, kAudioQueueProperty_CurrentDevice, &uid, sizeof(uid));
     CFRelease(uid);
     if (bad) return 0;
+    atomic_store(&renderPeak, -1);
     atomic_store(&stopping, false);
     atomic_store(&failed, false);
     // Two silent buffers give incoming packets a short head start. Do not

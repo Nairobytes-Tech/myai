@@ -10,6 +10,7 @@ void *grab(int *, unsigned int);
 int cableAvailableNative(void);
 int audio(void*,int);
 void silence(void);
+int takeRenderPeak(void);
 */
 import "C"
 import "unsafe"
@@ -27,3 +28,5 @@ func captureDisplay(id uint32) []byte {
 }
 func play(b []byte) bool { return C.audio(unsafe.Pointer(&b[0]), C.int(len(b))) != 0 }
 func stopAudio()         { C.silence() }
+
+func takeRenderPeak() int { return int(C.takeRenderPeak()) }

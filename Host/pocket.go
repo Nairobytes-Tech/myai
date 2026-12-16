@@ -322,7 +322,7 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 		}
 	}
 	driver := !viewOnly && (demo || cableAvailable())
-	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver, "resume": resume, "rejoin": true, "sync": driver && voice.enabled})
+	info, _ := json.Marshal(map[string]any{"type": "welcome", "count": len(ids), "voice": driver, "micMeter": driver, "resume": resume, "rejoin": true, "sync": driver && voice.enabled})
 	send(string(info))
 	// Limit capture to one outstanding frame. A slow phone cannot grow a queue.
 	requests := make(chan int, 1)
@@ -359,9 +359,11 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 		}
 	}()
 	var speaking, usedMic bool
+	var turn micTurn
 	var pending string
 	var lastStop time.Time
 	mute := func() {
+		turn.stop()
 		if speaking {
 			speaking = false
 			if !demo {
@@ -434,6 +436,11 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 					return nil
 				case msg == "ping":
 					send("pong")
+				case strings.HasPrefix(msg, "mic "):
+					if !driver || speaking || !turn.start(strings.TrimPrefix(msg, "mic ")) {
+						return pairingFailed
+					}
+					lastMeter = time.Time{}
 				case msg == "mute":
 					mute()
 				case strings.HasPrefix(msg, "stop-listening "):
@@ -472,6 +479,11 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 			if len(m.Data) != 960 || !driver {
 				return pairingFailed
 			}
+			if !turn.active() {
+				// Already muted by a media timeout. Only a new Unmute may
+				// reopen the device, never a delayed burst of old packets.
+				continue
+			}
 			if !demo && !play(m.Data) {
 				mute()
 				emit("error", "audio")
@@ -486,7 +498,16 @@ func servePocket(ctx context.Context, cancel context.CancelFunc, demo, viewOnly 
 			}
 			if time.Since(lastMeter) > 75*time.Millisecond {
 				lastMeter = time.Now()
-				emit("peak", audioPeak(m.Data))
+				peak := audioPeak(m.Data)
+				if !demo {
+					peak = takeRenderPeak()
+				}
+				if peak >= 0 {
+					emit("peak", peak)
+					if level := turn.meter(peak); level != "" {
+						send(level)
+					}
+				}
 			}
 		}
 	}

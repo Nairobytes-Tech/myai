@@ -21,6 +21,8 @@ npm run build
 mkdir -p ../.build
 (cd ../Host && go build -trimpath -o ../.build/pocketdive-host .)
 npm run test:menu
+VOICE_STRESS=1 npm run test:menu
+WEBKIT=1 VOICE_STRESS=1 npm run test:menu
 node tests/isolation.mjs
 REJECT=wrong npm run test:menu
 REJECT=cancel npm run test:menu
@@ -47,6 +49,8 @@ END_OFFLINE=phone npm run test:menu
 The isolation script pairs two separate test Macs with two browser profiles and verifies that entering the other phone’s digits cannot grant access. LATE_CLOSE ends access while the phone is already asking for a new connection. ISOLATION copies the encrypted tab value into a separate browser profile and checks that it cannot rejoin. REJECT tests incorrect digits, phone cancellation, a closed parent pipe or timeout. WRONG tests incorrect digits on the desktop site. REJOIN exercises a transport loss and a reload of the phone tab. In the menu test it also simulates a hidden phone, verifies the key rotates and checks the second display’s pixels. GAP_SECONDS sets the real time to keep that phone offline. FLAKY forces two failed wake requests. END_OFFLINE checks revocation with no data channel and with the signaling service reachable. The Go tests use a simulated clock to exercise a 72-hour session and three-hour outage.
 
 Mac 0.4.3 and later can confirm Stop listening in the menu connection. The test harness simulates the Accessibility results over the helper pipe. It checks stopping, retry while muted, a stale reply, an unconfirmed stop and continued camera and screen delivery. Set `STOP_TIMEOUT=1` to drop one reply or `NO_SYNC=1` to test manual control.
+
+The two `VOICE_STRESS` runs send 200 and 400 ms bursts from a generated microphone while the camera is running. They check that the meter follows transmitted sound, stays connected through silent samples, and clears when Mac feedback is withheld. They verify an explicit retry with the same screen and camera. These checks simulate the audio device and Skydive. The separate Go tests exercise the native buffer without opening a microphone.
 
 The menu harness launches a synthetic Go helper, decodes a QR in memory and checks the pixel pattern from two displays, camera flip and hide, audio, mute, disconnect and replay. It expects Vite at http://127.0.0.1:5173. Set PRODUCTION=1 on the menu test to use the production pairing service with synthetic media. WebKit runs in a phone-sized viewport with generated media. Set LAG=1 to simulate three missing-room responses after a fresh scan and check that the phone reuses its encrypted hello. Test a physical iPhone separately.
 
