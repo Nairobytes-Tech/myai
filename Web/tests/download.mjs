@@ -36,14 +36,52 @@ async function check(browserType, hasDownload) {
     await page.goto(url)
     await page.locator(".qrbox img").waitFor()
     const link = page.getByRole("link", { name: "Download for Mac" })
+    const checkSource = async (tab) => {
+      const project = tab.locator(".project")
+      assert.match(await project.innerText(), /Free and open source\./)
+      const source = project.getByRole("link", { name: "Source code" })
+      assert(await source.isVisible())
+      assert(await source.evaluate((link) => link.hasAttribute("download")))
+      const href = await source.getAttribute("href")
+      if (hasDownload) assert.match(href, /^\/downloads\/Pocketdive-\d+\.\d+\.\d+-source\.zip$/)
+      else assert.equal(href, "https://pocketdive.ai/source/Pocketdive-source.zip")
+    }
+    await checkSource(page)
+    const shot = async (view, name) => {
+      if (!process.env.SHOTS || browserType !== chromium) return
+      mkdirSync(process.env.SHOTS, { recursive: true })
+      await view.evaluate(() => document.fonts.ready)
+      await view.screenshot({
+        path: join(process.env.SHOTS, name + ".png"),
+        animations: "disabled",
+        fullPage: true,
+      })
+    }
+    const phone = await browser.newPage({
+      userAgent: "Mozilla/5.0 (iPhone)",
+      isMobile: true,
+      hasTouch: true,
+      viewport: { width: 393, height: 852 },
+    })
+    await phone.goto(url)
+    await phone.getByRole("heading", { name: "Start on your Mac" }).waitFor()
+    assert.equal(await phone.getByRole("link", { name: "Download for Mac" }).count(), 0)
+    await checkSource(phone)
+    if (hasDownload) await shot(phone, "03-iPhone")
+    await phone.setViewportSize({ width: 852, height: 393 })
+    await checkSource(phone)
+    if (hasDownload) await shot(phone, "04-iPhone-landscape")
+    assert(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await phone.close()
     if (!hasDownload) {
       assert.equal(await link.count(), 0)
       assert.equal(await page.locator('[href^="/downloads/"]').count(), 0)
       await page.getByRole("button", { name: "Voice setup" }).click()
-      await page
-        .getByText(/private Mac beta/)
-        .last()
-        .waitFor()
+      const voiceSource = page.getByRole("dialog").getByRole("link", { name: "download the source code" })
+      assert.equal(
+        await voiceSource.getAttribute("href"),
+        "https://pocketdive.ai/source/Pocketdive-source.zip",
+      )
       return
     }
     const download = async (where, name, file) => {
@@ -60,16 +98,6 @@ async function check(browserType, hasDownload) {
       .trim()
       .split("\n")
       .map((line) => line.split("  ")[1])
-    const shot = async (view, name) => {
-      if (!process.env.SHOTS || browserType !== chromium) return
-      mkdirSync(process.env.SHOTS, { recursive: true })
-      await view.evaluate(() => document.fonts.ready)
-      await view.screenshot({
-        path: join(process.env.SHOTS, name + ".png"),
-        animations: "disabled",
-        fullPage: true,
-      })
-    }
     if (process.env.SHOTS) {
       // Replace the synthetic invitation itself before capturing any pixels.
       await page.locator(".qrbox img").evaluate((img) => {
@@ -97,19 +125,6 @@ async function check(browserType, hasDownload) {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       assert(await link.isVisible())
     }
-    const phone = await browser.newPage({
-      userAgent: "Mozilla/5.0 (iPhone)",
-      isMobile: true,
-      hasTouch: true,
-      viewport: { width: 393, height: 852 },
-    })
-    await phone.goto(url)
-    await phone.getByRole("heading", { name: "Start on your Mac" }).waitFor()
-    assert.equal(await phone.getByRole("link", { name: "Download for Mac" }).count(), 0)
-    await shot(phone, "03-iPhone")
-    await phone.setViewportSize({ width: 852, height: 393 })
-    await shot(phone, "04-iPhone-landscape")
-    assert(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   } finally {
     await browser.close()
     await serve.close()
@@ -131,8 +146,8 @@ try {
   }
   symlinkSync(resolve("node_modules"), join(target, "node_modules"), "dir")
   compile()
-  await check(chromium, false)
-  console.log("PASS no release, no download links")
+  for (const browser of [chromium, webkit]) await check(browser, false)
+  console.log("PASS Chromium and WebKit desktop and phone source links without a Mac release")
   const dir = join(target, "downloads")
   if (staged) {
     cpSync(resolve(staged, "downloads"), dir, { recursive: true })

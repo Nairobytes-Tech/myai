@@ -21,7 +21,19 @@ gitleaks dir "$review/Pocketdive" --redact=100
 3. Inspect the extracted files and images for real invitations, screenshots and personal data. Build from the extracted folder. The exporter reads committed Git objects, checks Pocketdive pairing formats and license metadata, and omits history. Automated scans cannot establish that all content is safe to publish.
 4. Review author and committer identities, commit messages, branches, tags, issues, pull requests, attachments and Actions logs before any [visibility change](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility). If history needs to stay private, keep the original repository private and use the reviewed tree for a new initial commit with contributor credit. Extracting a ZIP into an existing repository does not remove its history.
 
-## At an approved public launch
+## Stage a website with public source
+
+Use a clean Git checkout. The following commands create a new Web folder from the checked commit. The public source ZIP and checksum come from the same files as the website. No Git metadata, local settings or Mac binaries are included.
+
+```sh
+stage=$(mktemp -d)
+python3 scripts/source.py --stage-web "$stage/site"
+(cd "$stage/site/Web/public/source" && shasum -a 256 -c SHA256SUMS.txt)
+```
+
+Before deploying, complete the source review above and compare its ZIP with the staged archive. Deploy only `$stage/site/Web`. Check the anonymous source download, checksum and security instructions on the production domain. Repeat for every website update. See [Web deployment](Web/README.md#deploy).
+
+## At an approved public GitHub launch
 
 - Confirm the final repository URL, contributor credits and a working private contact method. Keep secrets out of fork and preview builds. Review workflow permissions, default branch protections and deployment access.
 - Have an administrator [enable private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository) when public and enable secret scanning where available. Verify the link in [SECURITY.md](SECURITY.md) from a non-maintainer account.

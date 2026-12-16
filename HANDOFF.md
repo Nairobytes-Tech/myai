@@ -4,15 +4,14 @@ Start with the [Mac menu](README.md). The phone browser handles viewing, the cam
 
 ## 1. Get a working tree
 
-Clone your fork or the upstream repository, then branch from main.
+Download the [source ZIP](https://pocketdive.ai/source/Pocketdive-source.zip) and its [SHA-256 checksum](https://pocketdive.ai/source/SHA256SUMS.txt) into the same empty folder. In Terminal, run these commands from that folder. Continue only when the checksum passes.
 
 ```sh
-git clone https://github.com/akhchandan/Pocketdive.git pocketdive
-cd pocketdive
-git switch -c feature/my-change
+shasum -a 256 -c SHA256SUMS.txt && unzip Pocketdive-source.zip
+cd Pocketdive
 ```
 
-Push with `git push -u origin HEAD` and open a pull request against main. Check your commit email before pushing. If you have a source ZIP, extract it and continue with step 2. A ZIP omits repository history. Use a Git clone to contribute changes or check the committed snapshot.
+The archive has no Git metadata. You can build and test it directly. For a Git checkout, branch from main with `git switch -c feature/my-change`. See the [contribution guide](CONTRIBUTING.md) before sharing changes.
 
 The app IDs, Keychain services, signing identifiers and defaults now use Pocketdive. Previous native clients may need new device pairing, login preferences and privacy approvals. Keep the old Keychain entries private. No automatic credential migration runs.
 

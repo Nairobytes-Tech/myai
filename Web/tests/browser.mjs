@@ -222,14 +222,17 @@ try {
   await mac.goto(url)
   await mac.locator(".qrbox img").waitFor()
   const project = mac.locator(".project")
+  assert.match(await project.innerText(), /Free and open source\./)
   if (await mac.getByRole("link", { name: "Download for Mac" }).count()) {
     assert.match(
       await project.locator("a").getAttribute("href"),
       /^\/downloads\/Pocketdive-\d+\.\d+\.\d+-source\.zip$/,
     )
   } else {
-    assert.match(await project.innerText(), /Free to use. Open source soon./)
-    assert.equal(await project.locator("a").getAttribute("href"), "https://github.com/akhchandan/Pocketdive")
+    assert.equal(
+      await project.locator("a").getAttribute("href"),
+      "https://pocketdive.ai/source/Pocketdive-source.zip",
+    )
   }
   await mac.evaluate(() => document.fonts.ready)
   const png = PNG.sync.read(

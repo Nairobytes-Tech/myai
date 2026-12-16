@@ -4,11 +4,6 @@
   "license": "GPL-3.0-only",
   "private": true,
   "homepage": "https://pocketdive.ai/",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/akhchandan/Pocketdive.git",
-    "directory": "Web"
-  },
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -2,7 +2,9 @@
 
 [How it works](ARCHITECTURE.md) · [Privacy](PRIVACY.md) · [Report a vulnerability privately](SECURITY.md)
 
-Pick a small change, branch from `main` and open a pull request. Explain the problem, what you changed and how you verified it. For a design that changes device access, describe when the user grants and revokes it before writing code.
+Start from the [source ZIP](HANDOFF.md#1-get-a-working-tree). If you have a Git checkout, branch from `main` and open a pull request. Otherwise share a link to your fork or patch with [a maintainer](https://github.com/Samraaj) through the contact links on their profile. Use the [private reporting process](SECURITY.md) for security issues.
+
+Pick a small change. Explain the problem, what you changed and how you verified it. For a design that changes device access, describe when the user grants and revokes it before writing code.
 
 ## Try the browser on its own
 

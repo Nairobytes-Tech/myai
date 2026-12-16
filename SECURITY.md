@@ -4,7 +4,7 @@ Use the latest build from main. The first menu release with local phone verifica
 
 ## Report privately
 
-Use [Report a vulnerability](https://github.com/akhchandan/Pocketdive/security/advisories/new) if available. Otherwise contact the [repository owner](https://github.com/akhchandan) privately and request a reporting channel. Never post working invitations, proof tokens, recordings, personal information or screenshots of live devices in issues or public pull requests.
+Use the contact links on [the maintainer’s public profile](https://github.com/Samraaj) to request a private reporting channel. Start with “Pocketdive security report” and wait for a private reply before sharing details. Never post working invitations, proof tokens, recordings, personal information or screenshots of live devices in issues or public pull requests.
 
 Include the affected version or commit, OS, browser, connection mode, impact and a minimal reproduction with synthetic media. If you suspect unwanted pairing, end the session on the Mac immediately and check Skydive’s microphone and recent actions. For a leaked native invitation, stop private sharing and rotate the native identity as described in [the handoff](HANDOFF.md#connection-and-privacy-boundaries).
 
