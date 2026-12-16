@@ -51,3 +51,28 @@ func listeningReply(line, pending string, speaking bool) string {
 	data, _ := json.Marshal(map[string]string{"type": "skydive", "state": state, "id": id})
 	return string(data)
 }
+
+// A new phone explicitly starts each turn on the ordered channel. After a
+// safety timeout, delayed samples cannot unmute it. Older phones send only PCM.
+type micTurn struct {
+	explicit bool
+	id       string
+}
+
+func (m *micTurn) start(id string) bool {
+	if m.id != "" || !stopID(id) {
+		return false
+	}
+	m.explicit, m.id = true, id
+	return true
+}
+
+func (m *micTurn) active() bool { return !m.explicit || m.id != "" }
+func (m *micTurn) stop()        { m.id = "" }
+
+func (m *micTurn) meter(peak int) string {
+	if m.id == "" || peak < 0 || peak > 32768 {
+		return ""
+	}
+	return "level " + m.id + " " + strconv.Itoa(peak)
+}

@@ -128,10 +128,13 @@ export class Session {
       this.warn,
       () => this.end("Your Mac ended the session."),
       this.interrupted,
-      () => {
+      (reason) => {
         this.pocket?.stopMic(true)
         stopped(this.state.microphone)
-        this.patch({ microphone: undefined, alert: "Your microphone paused. Tap Unmute to resume." })
+        this.patch({
+          microphone: undefined,
+          alert: reason || "Your microphone paused. Tap Unmute to resume.",
+        })
       },
       (listening) => this.patch({ listening }),
     )

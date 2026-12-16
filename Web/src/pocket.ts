@@ -22,6 +22,12 @@ export class Pocket {
   private lastFrame = 0
   private ctx?: AudioContext
   private mic?: AudioWorkletNode
+  private micSource?: MediaStreamAudioSourceNode
+  private micTimer?: number
+  private remoteMeter = false
+  private turn = ""
+  private lastLevel = 0
+  private peak = 0
   private cameraTimer?: number
   private source?: HTMLVideoElement
   private closed = false
@@ -31,7 +37,7 @@ export class Pocket {
     private warn: (text: string) => void,
     private end: () => void,
     private lost: () => void,
-    private muted: () => void,
+    private muted: (reason?: string) => void,
     private status: (state: ListeningState) => void,
   ) {}
   bind(channel: RTCDataChannel) {
@@ -48,7 +54,18 @@ export class Pocket {
           this.lastFrame = Date.now()
           return this.warn("Allow screen sharing in Pocketdive on your Mac, then reconnect.")
         }
-        if (data === "muted") return this.muted()
+        if (data === "muted") {
+          if (this.mic) this.muted()
+          return
+        }
+        if (typeof data === "string" && data.startsWith("level ")) {
+          const match = /^level ([1-9][0-9]{0,9}) ([0-9]{1,5})$/.exec(data)
+          if (this.mic && match && match[1] === this.turn && +match[2] <= 32768) {
+            this.lastLevel = performance.now()
+            this.peak = +match[2]
+          }
+          return
+        }
         if (data === "ended" || data === "audio-error") return this.end()
         try {
           const msg = JSON.parse(data)
@@ -95,6 +112,7 @@ export class Pocket {
                 if (Date.now() - this.lastRequest > 5500) this.requestFrame()
               }
             }, 4000)
+            this.remoteMeter = msg.voice === true && msg.micMeter === true
             this.sync = msg.voice === true && msg.sync === true
             this.status(this.sync ? "idle" : "off")
             this.welcome(msg.count, msg.voice === true, msg.resume, msg.rejoin === true)
@@ -180,6 +198,14 @@ export class Pocket {
     target.src = next
   }
 
+  // The menu sends only the peak of the PCM submitted by Core Audio for this
+  // turn. On an older Mac measure the frames we actually send. Never run a
+  // second microphone graph just to animate the phone.
+  meter = () => {
+    if (!this.mic || performance.now() - this.lastLevel > 450) return 0
+    return Math.min(100, (this.peak * 100) / 6400)
+  }
+
   // Call synchronously in the Unmute gesture, before awaiting iOS permissions.
   prepareMic() {
     const ctx = (this.ctx = new AudioContext())
@@ -192,17 +218,54 @@ export class Pocket {
       channelCount: 1,
       channelCountMode: "explicit",
     }))
+    this.peak = 0
+    this.lastLevel = performance.now()
+    this.turn = this.remoteMeter ? String(crypto.getRandomValues(new Uint32Array(1))[0] || 1) : ""
+    if (this.turn) this.send("mic " + this.turn)
+    const current = () => !this.closed && this.mic === node && !document.hidden
+    let lastSent = this.lastLevel
     node.port.onmessage = ({ data }) => {
       const ch = this.control
-      if (this.mic === node && ch?.readyState === "open" && ch.bufferedAmount < 10000) ch.send(data)
+      if (!current() || ch?.readyState !== "open" || track.muted || track.readyState !== "live") return
+      if (ch.bufferedAmount >= 10000) return
+      try {
+        ch.send(data)
+      } catch {
+        this.muted()
+        return
+      }
+      lastSent = performance.now()
+      if (!this.remoteMeter) {
+        let peak = 0
+        for (const sample of new Int16Array(data)) peak = Math.max(peak, Math.abs(sample))
+        this.peak = peak
+        this.lastLevel = lastSent
+      }
     }
     node.onprocessorerror = () => {
-      if (!this.closed && this.mic === node) this.muted()
+      if (current()) this.muted()
     }
-    ctx
-      .createMediaStreamSource(new MediaStream([track]))
-      .connect(node)
-      .connect(ctx.destination)
+    this.micSource = ctx.createMediaStreamSource(new MediaStream([track]))
+    this.micSource.connect(node).connect(ctx.destination)
+    // Resume only the same user-approved graph during a transient iOS
+    // interruption. Never request another track or reopen after mute/hide.
+    let resuming = false
+    this.micTimer = window.setInterval(() => {
+      if (!current()) return
+      const now = performance.now()
+      if (now - lastSent > 1800) return this.muted()
+      if (this.remoteMeter && now - this.lastLevel > 2600)
+        return this.muted("Audio stopped reaching your Mac. Tap Unmute to try again.")
+      if (ctx.state !== "running" && ctx.state !== "closed" && !resuming) {
+        resuming = true
+        void ctx
+          .resume()
+          .catch(() => {})
+          .finally(() => {
+            resuming = false
+          })
+      }
+    }, 200)
     if (this.sync) {
       this.pendingStop = ""
       this.awaitStatus("starting")
@@ -218,9 +281,16 @@ export class Pocket {
   stopMic(verify = false) {
     // A background tab may be muted already. Keep the pending stop timeout.
     if (this.closed || verify || this.mic) clearTimeout(this.statusTimer)
+    clearInterval(this.micTimer)
+    this.turn = ""
+    this.peak = 0
+    this.micSource?.disconnect()
+    this.micSource = undefined
     const wasLive = !!this.mic
     if (this.mic) {
       this.mic.port.onmessage = null
+      this.mic.port.close()
+      this.mic.onprocessorerror = null
       this.mic.disconnect()
       this.mic = undefined
     }
@@ -250,7 +320,10 @@ export class Pocket {
       const channel = this.images
       if (busy || !video.videoWidth || channel?.readyState !== "open" || channel.bufferedAmount > 32768)
         return
-      const scale = Math.min(1, 840 / Math.max(video.videoWidth, video.videoHeight))
+      // Under upload pressure skip photos first. Avoid interleaving a
+      // large JPEG burst with the 20 ms audio packets on the same uplink.
+      if (this.mic && (channel.bufferedAmount || (this.control?.bufferedAmount ?? 0) > 1920)) return
+      const scale = Math.min(1, (this.mic ? 640 : 840) / Math.max(video.videoWidth, video.videoHeight))
       canvas.width = Math.round(video.videoWidth * scale)
       canvas.height = Math.round(video.videoHeight * scale)
       draw.drawImage(video, 0, 0, canvas.width, canvas.height)
@@ -261,6 +334,7 @@ export class Pocket {
             if (!blob || blob.size > 360 * 1024) return
             const data = new Uint8Array(await blob.arrayBuffer())
             if (this.source !== video || channel.readyState !== "open") return
+            if (this.mic && (this.control?.bufferedAmount ?? 0) > 1920) return
             for (let offset = 0; offset < data.length; offset += 12288) {
               const chunk = data.subarray(offset, offset + 12288)
               const packet = new Uint8Array(chunk.length + 1)

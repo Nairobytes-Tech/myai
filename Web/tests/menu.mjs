@@ -155,6 +155,16 @@ try {
           this.addEventListener("datachannel", (e) => {
             console.log("transport datachannel", e.channel.label)
             if (e.channel.label !== "pocketdive") return
+            if (window.delivery)
+              e.channel.addEventListener(
+                "message",
+                (e) => {
+                  if (typeof e.data !== "string" || !e.data.startsWith("level ")) return
+                  window.delivery.levels++
+                  if (window.delivery.drop) e.stopImmediatePropagation()
+                },
+                { capture: true },
+              )
             e.channel.addEventListener("message", ({ data }) => {
               if (typeof data !== "string" || !data.startsWith("{")) return
               const msg = JSON.parse(data)
@@ -172,6 +182,28 @@ try {
     },
     moveToTURN ? "second" : forced,
   )
+  if (process.env.VOICE_STRESS) {
+    assert(sync && !silent)
+    await page.addInitScript(() => {
+      // Batch only the phone's generated PCM. Keep control messages in order
+      // and let the real WebRTC connection carry the desktop and camera.
+      window.delivery = { batch: 1, levels: 0, silence: false, drop: false, frames: 0 }
+      const original = RTCDataChannel.prototype.send
+      const packets = []
+      RTCDataChannel.prototype.send = function (data) {
+        if (this.label !== "pocketdive") return original.call(this, data)
+        if (typeof data === "string") {
+          if (data === "mute" || data.startsWith("stop-listening ")) packets.length = 0
+          return original.call(this, data)
+        }
+        if (data.byteLength !== 960) throw Error("Bad frame length")
+        const d = window.delivery
+        d.frames++
+        packets.push(d.silence ? new ArrayBuffer(960) : data)
+        if (packets.length >= d.batch) for (const frame of packets.splice(0)) original.call(this, frame)
+      }
+    })
+  }
   let misses = 0
   if (process.env.LAG) {
     let firstHello
@@ -255,6 +287,62 @@ try {
   if (evidence) await page.screenshot({ path: evidence + "/phone-voice.png" })
   await button("Camera").click()
   await until(() => photos > 1, "phone camera")
+  if (process.env.VOICE_STRESS) {
+    const meter = (on) =>
+      page.waitForFunction(
+        (on) => {
+          const bar = document.querySelector(".voiceStatus .meter div")
+          return bar && bar.style.width && parseFloat(bar.style.width) > 0 === on
+        },
+        on,
+        { timeout: 5000 },
+      )
+    await meter(true)
+    const before = photos
+    for (const batch of [10, 20, 1]) {
+      const levels = await page.evaluate((n) => {
+        window.delivery.batch = n
+        return window.delivery.levels
+      }, batch)
+      await wait(4000)
+      assert(audio && !stopCount && !recovering)
+      assert((await page.evaluate(() => window.delivery.levels)) >= levels + 5)
+      await meter(true)
+    }
+    assert(photos > before + 5)
+    // Mute the transmitted samples only. The local test source keeps playing.
+    await page.evaluate(() => {
+      window.delivery.silence = true
+    })
+    await meter(false)
+    await wait(3000)
+    assert(audio && !stopCount, "silence was incorrectly treated as a lost mic")
+    await page.evaluate(() => {
+      window.delivery.silence = false
+    })
+    await meter(true)
+    // Simulate the reverse feedback path stalling during live capture.
+    const sent = await page.evaluate(() => {
+      window.delivery.drop = true
+      return window.delivery.frames
+    })
+    await meter(false)
+    await page.getByText(/Audio stopped reaching your Mac/).waitFor({ timeout: 5500 })
+    assert((await page.evaluate(() => window.delivery.frames)) > sent + 60)
+    await page.getByText("Skydive mic off", { exact: true }).waitFor()
+    assert(!audio && stopCount === 1)
+    const after = photos
+    await until(() => photos > after + 1, "camera stayed on through audio failure")
+    await seeDisplay(false)
+    await page.evaluate(() => {
+      window.delivery.drop = false
+    })
+    await button("Unmute").click()
+    await meter(true)
+    await until(() => audio, "explicit restart after audio loss")
+    stopCount = 0
+    console.log("PASS bursty audio, Mac meter, natural silence, lost playback feedback and explicit retry")
+  }
   // Rotate in the same active tab. The screen should fit again and the phone
   // controls must stay reachable even with a short browser viewport.
   const checkControls = async (full = false) => {

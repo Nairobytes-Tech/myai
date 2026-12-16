@@ -32,3 +32,28 @@ func TestListeningControl(t *testing.T) {
 		t.Fatal("incorrect stop reply")
 	}
 }
+
+func TestMicTurn(t *testing.T) {
+	m := &micTurn{}
+	if !m.active() || m.meter(7) != "" {
+		t.Fatal("old browsers must keep working without meter messages")
+	}
+	for _, id := range []string{"0", "002", "-1", "", "1\n", "1 2", "4294967296"} {
+		if m.start(id) {
+			t.Fatal("accepted invalid mic id")
+		}
+	}
+	if !m.start("7") || !m.active() || m.start("8") {
+		t.Fatal("ambiguous unmute")
+	}
+	if m.meter(-1) != "" || m.meter(32769) != "" || m.meter(0) != "level 7 0" || m.meter(32768) != "level 7 32768" {
+		t.Fatal("incorrect render level")
+	}
+	m.stop()
+	if m.active() || m.meter(8) != "" {
+		t.Fatal("late PCM accepted after stop")
+	}
+	if !m.start("9") || m.meter(1) != "level 9 1" {
+		t.Fatal("could not resume with new mic id")
+	}
+}

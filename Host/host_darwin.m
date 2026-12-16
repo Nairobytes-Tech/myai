@@ -44,12 +44,58 @@ void *grab(int *size, unsigned int requested) {
  }
 }
 // Route only to BlackHole 2ch. Never intentionally use the default speakers.
+#include <os/lock.h>
+#include <time.h>
+#include "voice_buffer.h"
+
 static AudioQueueRef queue;
-static atomic_int pending;
-static void finished(void *ctx,AudioQueueRef q,AudioQueueBufferRef b){
- AudioQueueFreeBuffer(q,b);atomic_fetch_sub(&pending,1);
+static VoiceBuffer voice;
+static os_unfair_lock voiceLock = OS_UNFAIR_LOCK_INIT;
+static atomic_bool stopping, failed;
+static atomic_uint_fast64_t lastRender;
+// -1 means the output callback has not consumed a network sample in this
+// interval. Zero is real, silent input. Do not count underrun padding.
+static atomic_int renderPeak;
+int takeRenderPeak(void) { return atomic_exchange(&renderPeak, -1); }
+
+// Core Audio clocks playback. Never allocate, wait for packets, or take a
+// blocking lock on its callback thread. An empty slot plays silence and is
+// reused so the very next packet can play after a gap.
+static void refill(void *ctx, AudioQueueRef q, AudioQueueBufferRef b) {
+    if (atomic_load(&stopping)) return;
+    atomic_store(&lastRender, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    size_t bytes = 0;
+    if (os_unfair_lock_trylock(&voiceLock)) {
+        bytes = voiceRead(&voice, b->mAudioData);
+        os_unfair_lock_unlock(&voiceLock);
+    } else {
+        memset(b->mAudioData, 0, voiceFrame);
+    }
+    b->mAudioDataByteSize = voiceFrame;
+    int peak = -1;
+    const int16_t *samples = b->mAudioData;
+    for (size_t i = 0; i < bytes / 2; i++) {
+        int level = abs((int)samples[i]);
+        if (level > peak) peak = level;
+    }
+    if (atomic_load(&stopping)) return;
+    if (AudioQueueEnqueueBuffer(q, b, 0, NULL)) {
+        atomic_store(&failed, true);
+        return;
+    }
+    int previous = atomic_load(&renderPeak);
+    while (previous < peak && !atomic_compare_exchange_weak(&renderPeak, &previous, peak)) {}
 }
-void silence(void){if(queue){AudioQueueStop(queue,true);AudioQueueDispose(queue,true);queue=NULL;}atomic_store(&pending,0);}
+
+void silence(void) {
+    atomic_store(&stopping, true);
+    if (queue) {
+        AudioQueueStop(queue, true);
+        AudioQueueDispose(queue, true);
+        queue = NULL;
+    }
+    memset(&voice, 0, sizeof(voice));
+}
 static CFStringRef cableUID(void){
   AudioObjectPropertyAddress a={kAudioHardwarePropertyDevices,kAudioObjectPropertyScopeGlobal,kAudioObjectPropertyElementMain};
   AudioDeviceID devices[128];UInt32 bytes=sizeof(devices);
@@ -69,18 +115,44 @@ int cableAvailableNative(void){
  CFRelease(uid);
  return 1;
 }
-int audio(void *data,int len){
- if(!queue){
-  CFStringRef uid=cableUID();
-  if(!uid)return 0;
-  AudioStreamBasicDescription fmt={24000,kAudioFormatLinearPCM,kLinearPCMFormatFlagIsSignedInteger|kLinearPCMFormatFlagIsPacked,2,1,2,1,16,0};
-  int bad=AudioQueueNewOutput(&fmt,finished,NULL,NULL,NULL,0,&queue)||AudioQueueSetProperty(queue,kAudioQueueProperty_CurrentDevice,&uid,sizeof(uid));
-  CFRelease(uid);if(bad){silence();return 0;}
- }
- if(atomic_load(&pending)>5)return 1;
- AudioQueueBufferRef b;if(AudioQueueAllocateBuffer(queue,len,&b))return 0;
- memcpy(b->mAudioData,data,len);b->mAudioDataByteSize=len;
- atomic_fetch_add(&pending,1);
- if(AudioQueueEnqueueBuffer(queue,b,0,NULL))return 0;
- return AudioQueueStart(queue,NULL)==0;
+static int startOutput(void) {
+    CFStringRef uid = cableUID();
+    if (!uid) return 0;
+    AudioStreamBasicDescription fmt = {24000, kAudioFormatLinearPCM,
+        kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked, 2, 1, 2, 1, 16, 0};
+    int bad = AudioQueueNewOutput(&fmt, refill, NULL, NULL, NULL, 0, &queue) ||
+        AudioQueueSetProperty(queue, kAudioQueueProperty_CurrentDevice, &uid, sizeof(uid));
+    CFRelease(uid);
+    if (bad) return 0;
+    atomic_store(&renderPeak, -1);
+    atomic_store(&stopping, false);
+    atomic_store(&failed, false);
+    // Two silent buffers give incoming packets a short head start. Do not
+    // prime from the network or restart the device on every packet.
+    for (int i = 0; i < 2; i++) {
+        AudioQueueBufferRef b;
+        if (AudioQueueAllocateBuffer(queue, voiceFrame, &b)) return 0;
+        memset(b->mAudioData, 0, voiceFrame);
+        b->mAudioDataByteSize = voiceFrame;
+        if (AudioQueueEnqueueBuffer(queue, b, 0, NULL)) return 0;
+    }
+    atomic_store(&lastRender, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    return AudioQueueStart(queue, NULL) == noErr;
+}
+
+int audio(void *data, int len) {
+    if (!data || len <= 0 || len > voiceCapacity || len % 2) return 0;
+    if (queue) {
+        uint64_t last = atomic_load(&lastRender);
+        if (atomic_load(&failed) || clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - last > 750000000ULL)
+            silence();
+    }
+    if (!queue && !startOutput()) {
+        silence();
+        return 0;
+    }
+    os_unfair_lock_lock(&voiceLock);
+    voiceWrite(&voice, data, (size_t)len);
+    os_unfair_lock_unlock(&voiceLock);
+    return 1;
 }

@@ -55,9 +55,15 @@ function Warning({ link, s }: LiveProps) {
     </div>
   ) : null
 }
-function Meter({ track }: { track?: MediaStreamTrack }) {
+function Meter({ track, read }: { track?: MediaStreamTrack; read?: () => number }) {
   const bar = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (read) {
+      const timer = setInterval(() => {
+        if (bar.current) bar.current.style.width = read() + "%"
+      }, 100)
+      return () => clearInterval(timer)
+    }
     if (!track || !window.AudioContext) return
     const ctx = new AudioContext()
     const src = ctx.createMediaStreamSource(new MediaStream([track]))
@@ -76,7 +82,7 @@ function Meter({ track }: { track?: MediaStreamTrack }) {
       src.disconnect()
       void ctx.close()
     }
-  }, [track])
+  }, [track, read])
   return (
     <div className="meter">
       <div ref={bar} key={track?.id} />
@@ -492,7 +498,7 @@ export function Phone(props: LiveProps) {
             <Mic size={16} />
           )}
           <span role="status">{status}</span>
-          {s.microphone && <Meter track={s.microphone} />}
+          {s.microphone && <Meter track={s.microphone} read={link.pocket?.meter} />}
         </button>
         <div className={"toolbar" + (canStop ? " withStop" : "")}>
           <button
