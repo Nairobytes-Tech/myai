@@ -212,6 +212,9 @@ nav {
   color: var(--muted);
   text-shadow: none;
 }
+.paper .project span {
+  flex-basis: 100%;
+}
 .paper .project a {
   color: var(--blue);
 }
@@ -342,6 +345,7 @@ dialog {
   max-height: 90dvh;
 }
 .paper {
+  overflow-y: auto;
   padding: 36px;
   max-width: 430px;
   animation: enter 0.35s ease-out;
