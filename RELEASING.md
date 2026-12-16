@@ -33,11 +33,11 @@ python3 scripts/source.py --stage-web "$stage/site"
 
 Before deploying, complete the source review above and compare its ZIP with the staged archive. Deploy only `$stage/site/Web`. Check the anonymous source download, checksum and security instructions on the production domain. Repeat for every website update. See [Web deployment](Web/README.md#deploy).
 
-## At an approved public GitHub launch
+## Check the public repository
 
-- Confirm the final repository URL, contributor credits and a working private contact method. Keep secrets out of fork and preview builds. Review workflow permissions, default branch protections and deployment access.
-- Have an administrator [enable private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository) when public and enable secret scanning where available. Verify the link in [SECURITY.md](SECURITY.md) from a non-maintainer account.
-- Verify a clean anonymous clone and the license, then update the website’s project link, visibility copy and matching tests. Keep metered TURN credentials restricted to enrolled hosts.
+- Confirm that [GitHub](https://github.com/Samraaj/Pocketdive), the link on [pocketdive.ai](https://pocketdive.ai/) and the installation instructions point to the same project. Verify an anonymous clone and compare its license with the source ZIP.
+- Check [private reporting](SECURITY.md), secret scanning and branch protections. Keep fork workflows read-only and keep deployment credentials and metered TURN access out of preview builds.
+- Verify a change to the public website against a clean checkout. Publish the reviewed ZIP with that site so visitors can get the matching source even while development continues.
 
 ## Prepare a Mac download privately
 

@@ -4,7 +4,14 @@ Start with the [Mac menu](README.md). The phone browser handles viewing, the cam
 
 ## 1. Get a working tree
 
-Download the [source ZIP](https://pocketdive.ai/source/Pocketdive-source.zip) and its [SHA-256 checksum](https://pocketdive.ai/source/SHA256SUMS.txt) into the same empty folder. In Terminal, run these commands from that folder. Continue only when the checksum passes.
+Clone [Pocketdive](https://github.com/Samraaj/Pocketdive) or your fork. The following commands use the upstream project.
+
+```sh
+git clone https://github.com/Samraaj/Pocketdive.git
+cd Pocketdive
+```
+
+If you prefer to build without Git, download the [source ZIP](https://pocketdive.ai/source/Pocketdive-source.zip) and its [SHA-256 checksum](https://pocketdive.ai/source/SHA256SUMS.txt) into the same empty folder. In Terminal, run these commands from that folder. Continue only when the checksum passes.
 
 ```sh
 shasum -a 256 -c SHA256SUMS.txt && unzip Pocketdive-source.zip
