@@ -62,10 +62,11 @@ When authorized to upload the signed binary to [Apple for notarization](https://
 export POCKETDIVE_NOTARY_PROFILE=Pocketdive
 python3 scripts/prepare_mac.py --notarize "$review/signed"
 (cd "$review/signed/Web/downloads" && shasum -a 256 -c SHA256SUMS.txt)
+(cd "$review/signed/Web/public/source" && shasum -a 256 -c SHA256SUMS.txt)
 (cd Web && npm run test:download -- "$review/signed/Web")
 ```
 
-The script builds from the source archive, verifies both signatures, the team, timestamps, hardened runtime and embedded notices, then submits the ZIP. After Apple accepts the build it staples the ticket to the app, repackages it and verifies the extracted download with `stapler`, `spctl` and `syspolicy_check`. The only website tree with downloads is the newly created `signed/Web` directory. Neither command deploys, pushes, creates a tag or publishes a release.
+The script builds from the source archive, verifies both signatures, the team, timestamps, hardened runtime and embedded notices, then submits the ZIP. After Apple accepts the build it staples the ticket to the app, repackages it and verifies the extracted download with `stapler`, `spctl` and `syspolicy_check`. The newly created `signed/Web` directory contains the Mac download and preserves the public source ZIP, checksum and security policy under `/source/`. Staging stops if the public ZIP differs from the source used to build the app. Neither command deploys, pushes, creates a tag or publishes a release.
 
 ### Before enabling downloads
 

@@ -103,6 +103,17 @@ async function check(browserType, hasDownload) {
       .trim()
       .split("\n")
       .map((line) => line.split("  ")[1])
+    if (staged) {
+      const published = async (file) => {
+        const response = await page.request.get(url + "/source/" + file)
+        assert.equal(response.status(), 200)
+        return response.body()
+      }
+      assert((await published("Pocketdive-source.zip")).equals(bytes(source)))
+      const hash = createHash("sha256").update(bytes(source)).digest("hex")
+      assert.equal((await published("SHA256SUMS.txt")).toString(), hash + "  Pocketdive-source.zip\n")
+      assert.match((await published("security.txt")).toString(), /Report privately/)
+    }
     if (process.env.SHOTS) {
       // Replace the synthetic invitation itself before capturing any pixels.
       await page.locator(".qrbox img").evaluate((img) => {
