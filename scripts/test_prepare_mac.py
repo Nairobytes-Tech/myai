@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
+import hashlib
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import prepare_mac
@@ -38,6 +41,29 @@ class MacDistributionTests(unittest.TestCase):
         prepare_mac.notarize("test.zip", "test.app", "profile")
         run.assert_called_once_with("xcrun", "stapler", "staple", "test.app")
         self.assertIn("--keychain-profile", submit.call_args.args[0])
+
+    def test_signed_site_keeps_the_public_source_and_security_links(self):
+        files = {
+            "Web/index.html": b"site",
+            "Web/public/license.txt": b"terms",
+            "SECURITY.md": b"contact",
+            "Mac/build.sh": b"build",
+        }
+        modes = {name: 0o100644 for name in files}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "Pocketdive-0.0.0-source.zip"
+            prepare_mac.source.write_zip(archive, files, modes)
+            downloads = prepare_mac.stage_signed_web(root / "stage", files, modes, archive)
+            self.assertEqual(downloads, root / "stage/Web/downloads")
+            public = downloads.parent / "public/source"
+            self.assertEqual((public / "security.txt").read_bytes(), files["SECURITY.md"])
+            self.assertEqual((public / "Pocketdive-source.zip").read_bytes(), archive.read_bytes())
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            self.assertEqual((public / "SHA256SUMS.txt").read_text(), f"{digest}  Pocketdive-source.zip\n")
+            archive.write_bytes(b"different source")
+            with self.assertRaisesRegex(ValueError, "Public source differs"):
+                prepare_mac.stage_signed_web(root / "other", files, modes, archive)
 
     @patch("prepare_mac.run")
     def test_assess_download(self, run):

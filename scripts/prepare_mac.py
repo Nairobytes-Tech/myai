@@ -96,6 +96,15 @@ def assess(app):
     run("syspolicy_check", "distribution", app)
 
 
+def stage_signed_web(destination, files, modes, archive):
+    # Keep existing /source links working when the Mac download goes live.
+    source.stage_web(destination, files, modes)
+    web = destination / "Web"
+    if (web / "public/source/Pocketdive-source.zip").read_bytes() != archive.read_bytes():
+        raise ValueError("Public source differs from the source used to build the Mac app")
+    return web / "downloads"
+
+
 def prepare(work, output, signed):
     signer, profile = signing_config() if signed else ("", "")
     if source.git("status", "--porcelain", "--untracked-files=no"):
@@ -125,8 +134,7 @@ def prepare(work, output, signed):
         notarize(initial, app, profile)
     destination = work / "stage"
     if signed:
-        shutil.copytree(project / "Web", destination / "Web")
-        downloads = destination / "Web/downloads"
+        downloads = stage_signed_web(destination, files, modes, archive)
         package = downloads / (prefix + "-Mac.zip")
     else:
         downloads = destination
