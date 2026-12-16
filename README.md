@@ -2,21 +2,23 @@
 
 **Skydive in your pocket.** Scan the Mac menu’s QR code, enter the six digits from your phone on your Mac and see your displays in your phone browser. Talk to Skydive or show it what your phone camera sees. Touch gestures stay on your phone.
 
+Pocketdive is free and open source under [GPL-3.0-only](LICENSE). The [source ZIP](https://pocketdive.ai/source/Pocketdive-source.zip) includes the Mac menu app, phone website, pairing service, Go host and optional native iPhone viewer. [Verify the ZIP](HANDOFF.md#1-get-a-working-tree).
+
 ![Pocketdive sky and parachute](Web/public/sky.webp)
 
-[Build for development](CONTRIBUTING.md) · [Privacy and permissions](PRIVACY.md) · [Security](SECURITY.md) · [License](LICENSE)
+[Contribute](CONTRIBUTING.md) · [Privacy and permissions](PRIVACY.md) · [Security](SECURITY.md) · [License](LICENSE)
 
 ## Set up once
 
-You need an Apple silicon Mac with macOS 14 or later. When **Download for Mac** is available on [pocketdive.ai](https://pocketdive.ai/), open the ZIP, move **Pocketdive.app** to Applications and open it. The parachute appears in your menu bar. Your iPhone uses its browser.
+For screen sharing and camera only, open [pocketdive.ai](https://pocketdive.ai/) in Chrome on your Mac. Scan the QR code with your phone and confirm the digits on the Mac. [How to use the browser alone](Web/README.md#optional-desktop-website).
 
-Without a download you can [build the menu app](HANDOFF.md#2-build-without-sharing-the-mac) with the macOS Command Line Tools and Go 1.26.12 or newer. Run the following from the project root.
+For voice and automatic sharing of every display, build the Mac menu app. You need an Apple silicon Mac with macOS 14 or later, Apple’s Command Line Tools and Go 1.26.12 or newer. Extract the source ZIP, open the Pocketdive folder in Terminal and run the following command.
 
 ```sh
 bash setup-mac.sh
 ```
 
-Move the resulting **Pocketdive.app** to Applications and open it. A local development build is ad hoc signed. Use your own build or a verified, notarized release. Never disable Gatekeeper to run someone else’s copy.
+After the self-test passes, move **Pocketdive.app** from the printed output folder to Applications and open it. A local development build is ad hoc signed. Use your own build or a verified, notarized release. Never disable Gatekeeper to run someone else’s copy.
 
 - Open [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) in ChatGPT if prompted. Allow **Screen Recording** to see your displays.
 - For voice, choose **Agree & Install** only if prompted. Pocketdive downloads the pinned BlackHole 2ch driver from its publisher. First install needs administrator approval and a restart. **View license** shows the full terms.
@@ -55,6 +57,10 @@ Use **Close** on the phone or **End session** on the Mac when finished. The phon
 Pocketdive is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). It comes without warranty. If you distribute a build, include the license, retain notices and provide the corresponding source under the GPL.
 
 The [host notices](ThirdParty.txt) and [web notices](Web/public/third-party.txt) cover third-party dependencies under their respective licenses. The optional [BlackHole driver](https://github.com/ExistentialAudio/BlackHole#license) is a separate download from its publisher. The app asks before installing it.
+
+## Contributors
+
+Built by [@akhchandan](https://github.com/akhchandan) and [@Samraaj](https://github.com/Samraaj).
 
 ## Contribute
 

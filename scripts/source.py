@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Check committed source and optionally write a local ZIP without Git metadata."""
+"""Check committed source and prepare a source ZIP or a website with matching source."""
 
 import argparse
 import hashlib
@@ -150,16 +150,38 @@ def write_zip(path, files, modes):
             archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
 
 
+def stage_web(path, files, modes):
+    """Build an isolated web tree and source download from the same commit."""
+    path.mkdir()
+    for name, data in files.items():
+        if name.startswith("Web/"):
+            target = path / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            target.chmod(modes[name] & 0o777)
+    public = path / "Web/public/source"
+    public.mkdir()
+    archive = public / "Pocketdive-source.zip"
+    write_zip(archive, files, modes)
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    (public / "SHA256SUMS.txt").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
+    (public / "security.txt").write_bytes(files["SECURITY.md"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, help="New ZIP path for the committed HEAD")
+    outputs = parser.add_mutually_exclusive_group()
+    outputs.add_argument("--output", type=Path, help="New ZIP path for the committed HEAD")
+    outputs.add_argument("--stage-web", type=Path, help="New folder for Web and the matching source ZIP")
     args = parser.parse_args()
-    if args.output and git("status", "--porcelain", "--untracked-files=no"):
+    if (args.output or args.stage_web) and git("status", "--porcelain", "--untracked-files=no"):
         parser.error("Commit or set aside tracked changes before exporting HEAD")
     try:
         files, modes = snapshot()
         if args.output:
             write_zip(args.output, files, modes)
+        if args.stage_web:
+            stage_web(args.stage_web, files, modes)
     except FileExistsError:
         parser.error("Choose a new output path")
     except (KeyError, ValueError) as error:

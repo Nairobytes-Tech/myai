@@ -65,22 +65,14 @@ export function Brand() {
     </div>
   )
 }
+const sourceURL = macVersion ? archive("source") : "https://pocketdive.ai/source/Pocketdive-source.zip"
+
 function ProjectLink() {
-  if (macVersion) {
-    return (
-      <div className="project">
-        <span>Free and open source.</span>
-        <a href={archive("source")} download>
-          Source code <Download size={15} />
-        </a>
-      </div>
-    )
-  }
   return (
     <div className="project">
-      <span>Free to use. Open source soon.</span>
-      <a href="https://github.com/akhchandan/Pocketdive" target="_blank" rel="noopener noreferrer">
-        GitHub (private) <ArrowUpRight size={15} />
+      <span>Free and open source.</span>
+      <a href={sourceURL} download>
+        Source code <Download size={15} />
       </a>
     </div>
   )
@@ -227,9 +219,18 @@ function Sheet({ panel, show, close }: { panel: Panel; show: (p: Panel) => void;
               </>
             ) : (
               <p>
-                {macVersion
-                  ? "Open pocketdive.ai on your Mac to download Pocketdive."
-                  : "Voice requires the private Mac beta. You can share screens and camera from the browser without it."}
+                {macVersion ? (
+                  "Open pocketdive.ai on your Mac to download Pocketdive."
+                ) : (
+                  <>
+                    For voice,{" "}
+                    <a href={sourceURL} download>
+                      download the source code
+                    </a>{" "}
+                    on your Mac and follow the build steps in README.md. You can share a screen and camera in
+                    your browser without the app.
+                  </>
+                )}
               </p>
             )}
             <ol className="steps">
@@ -439,7 +440,7 @@ export default function App() {
                 <p className="sub">
                   {macVersion
                     ? "Talk to Skydive and see all your displays with the Mac app. Or scan below to share a screen from this browser."
-                    : "Watch your Mac’s screens and share your phone camera. Talking to Skydive requires the private Mac beta."}
+                    : "See your Mac’s screen and share your phone camera. To talk to Skydive, build the Mac app from source."}
                 </p>
                 <QR s={s} restart={restart} />
                 <button className="trust" onClick={() => show("privacy")}>
